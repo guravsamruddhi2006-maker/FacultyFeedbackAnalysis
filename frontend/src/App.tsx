@@ -7,6 +7,7 @@ import { ProtectedRoute, homeForRole } from "@/components/ProtectedRoute";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { AdminSetupPage, LoginPage, RegisterPage } from "@/pages/AuthPages";
+import { ForgotPasswordPage, ResetPasswordPage } from "@/pages/PasswordResetPages";
 import { Card, CardContent, LoadingBlock } from "@/components/ui";
 
 const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard").then((module) => ({ default: module.AdminDashboard })));
@@ -52,6 +53,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/register/student" element={<RegisterPage kind="student" />} />
       <Route path="/register/faculty" element={<RegisterPage kind="faculty" />} />
       <Route path="/setup" element={<AdminSetupPage />} />

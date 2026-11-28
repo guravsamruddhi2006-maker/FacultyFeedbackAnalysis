@@ -103,11 +103,13 @@ class StudentAdminCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     department_id: int = Field(gt=0)
     password: str
+    recovery_email: Email | None = None
 
 
 class StudentAdminUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     department_id: int = Field(gt=0)
+    recovery_email: Email | None = None
 
 
 class StudentStatusUpdate(BaseModel):

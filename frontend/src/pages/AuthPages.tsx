@@ -141,6 +141,15 @@ export function LoginPage() {
         <Field label="Password" htmlFor="password" error={errors.password?.message}>
           <PasswordInput id="password" autoComplete="current-password" {...register("password")} />
         </Field>
+        <div className="flex justify-end">
+          <Link
+            to="/forgot-password"
+            state={{ role }}
+            className="text-sm font-medium text-primary hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" className="w-full" size="lg" loading={submitting}>
           Sign in as {roleLabels[role].toLowerCase()}
         </Button>

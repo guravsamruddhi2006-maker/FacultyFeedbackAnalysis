@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS students (
     department_id   INTEGER NOT NULL REFERENCES departments(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     password_hash   VARCHAR(255) NOT NULL,
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Optional contact address used only for password recovery. Students sign
+    -- in with their USN, so this is never an authentication identifier.
+    recovery_email  VARCHAR(160),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT students_usn_check CHECK (student_id ~ '^[A-Za-z0-9]{6,50}$')
 );
@@ -146,6 +149,26 @@ CREATE TABLE IF NOT EXISTS feedback_answer (
     CONSTRAINT feedback_answer_unique_question UNIQUE (feedback_id, question_id)
 );
 
+-- Single-use, hashed password-reset tokens. Exactly one owner column is set,
+-- so a token is always bound to one role and one account. Deleting an account
+-- cascades to its outstanding tokens.
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_id        SERIAL PRIMARY KEY,
+    student_id      VARCHAR(50) REFERENCES students(student_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    faculty_id      INTEGER REFERENCES faculty(faculty_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    admin_id        INTEGER REFERENCES admins(admin_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    token_hash      CHAR(64) NOT NULL UNIQUE,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    request_ip      VARCHAR(64),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT password_reset_tokens_one_owner CHECK (
+        (student_id IS NOT NULL)::int
+        + (faculty_id IS NOT NULL)::int
+        + (admin_id IS NOT NULL)::int = 1
+    )
+);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     log_id          BIGSERIAL PRIMARY KEY,
     actor_role      VARCHAR(20) NOT NULL,
@@ -175,5 +198,11 @@ CREATE INDEX IF NOT EXISTS idx_feedback_student ON feedback(student_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_answers_question ON feedback_answer(question_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_period_dates ON feedback_periods(start_date, end_date);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_students_recovery_email
+    ON students(recovery_email) WHERE recovery_email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_password_reset_student ON password_reset_tokens(student_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_faculty ON password_reset_tokens(faculty_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_admin ON password_reset_tokens(admin_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_expiry ON password_reset_tokens(expires_at);
 
 COMMIT;

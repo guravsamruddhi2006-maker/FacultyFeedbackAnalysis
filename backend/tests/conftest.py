@@ -33,9 +33,9 @@ TEST_PASSWORD = "Test@12345"
 TEST_PASSWORD_HASH = hash_password(TEST_PASSWORD)
 
 TRUNCATE_ORDER = (
-    "audit_logs, feedback_answer, feedback, feedback_periods, feedback_questions, "
-    "course_offerings, student_enrollments, faculty_subject_selections, subject_requests, "
-    "students, faculty, admins, subjects, academic_years, semesters, departments"
+    "password_reset_tokens, audit_logs, feedback_answer, feedback, feedback_periods, "
+    "feedback_questions, course_offerings, student_enrollments, faculty_subject_selections, "
+    "subject_requests, students, faculty, admins, subjects, academic_years, semesters, departments"
 )
 
 
@@ -265,9 +265,15 @@ def client(db: psycopg.Connection) -> Iterator[TestClient]:
         finally:
             conn.close()
 
-    from app.core.deps import login_rate_limiter
+    from app.core.deps import (
+        login_rate_limiter,
+        password_reset_confirm_limiter,
+        password_reset_request_limiter,
+    )
 
     login_rate_limiter._hits.clear()
+    password_reset_request_limiter._hits.clear()
+    password_reset_confirm_limiter._hits.clear()
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
         yield test_client

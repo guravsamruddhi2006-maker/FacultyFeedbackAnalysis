@@ -82,6 +82,7 @@ export interface StudentRow {
   created_at?: string;
   feedback_count?: number;
   is_active?: boolean;
+  recovery_email?: string | null;
 }
 
 export interface Offering {

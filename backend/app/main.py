@@ -14,7 +14,17 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from app import __version__
-from app.api import admin, analytics, auth, catalog, faculty, ml, reports, students
+from app.api import (
+    admin,
+    analytics,
+    auth,
+    catalog,
+    faculty,
+    ml,
+    password_reset,
+    reports,
+    students,
+)
 from app.core.config import settings
 from app.db import connect
 
@@ -129,6 +139,7 @@ def health_db():
 
 for router in (
     auth.router,
+    password_reset.router,
     catalog.router,
     admin.router,
     faculty.router,

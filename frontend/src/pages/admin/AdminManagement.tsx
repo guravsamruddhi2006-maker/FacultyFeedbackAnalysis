@@ -203,6 +203,7 @@ function StudentManagement() {
           name: form.get("name"),
           department_id: Number(form.get("department_id")),
           password: form.get("password"),
+          recovery_email: form.get("recovery_email") || null,
         },
       }),
       "Student account created.",
@@ -224,6 +225,7 @@ function StudentManagement() {
         body: {
           name: form.get("name"),
           department_id: Number(form.get("department_id")),
+          recovery_email: form.get("recovery_email") || null,
         },
       }),
       "Student account updated.",
@@ -313,6 +315,9 @@ function StudentManagement() {
               </Select>
             </Field>
             <Field label="Temporary password" htmlFor="student-password"><PasswordInput id="student-password" name="password" required minLength={8} /></Field>
+            <Field label="Recovery email (optional)" htmlFor="student-recovery-email" hint="Used only for password recovery.">
+              <Input id="student-recovery-email" name="recovery_email" type="email" placeholder="student@example.com" />
+            </Field>
             <div className="md:col-span-2"><Button type="submit" loading={saving}>Create student account</Button></div>
           </form>
         </SectionCard>
@@ -327,6 +332,9 @@ function StudentManagement() {
                   <option value={department.id} key={department.id}>{department.name}</option>
                 ))}
               </Select>
+            </Field>
+            <Field label="Recovery email (optional)" htmlFor="edit-student-recovery-email" hint="Used only for password recovery.">
+              <Input id="edit-student-recovery-email" name="recovery_email" type="email" defaultValue={editingStudent.recovery_email ?? ""} placeholder="student@example.com" />
             </Field>
             <div className="flex gap-2 md:col-span-2"><Button type="submit" loading={saving}>Save student</Button><Button type="button" variant="ghost" onClick={() => setEditingStudent(null)}>Cancel</Button></div>
           </form>

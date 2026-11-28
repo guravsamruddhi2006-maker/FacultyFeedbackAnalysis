@@ -118,21 +118,39 @@ class LoginRateLimiter:
     production deployment, back it with Redis or an API gateway limiter.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        limit: int | None = None,
+        window_seconds: int | None = None,
+    ) -> None:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._limit = limit
+        self._window_seconds = window_seconds
+
+    @property
+    def limit(self) -> int:
+        return self._limit if self._limit is not None else settings.login_rate_limit
+
+    @property
+    def window_seconds(self) -> int:
+        return (
+            self._window_seconds
+            if self._window_seconds is not None
+            else settings.login_rate_window_seconds
+        )
 
     def __call__(self, request: Request) -> None:
         key = f"{client_ip(request)}:{request.url.path}"
         now = time.monotonic()
-        window_start = now - settings.login_rate_window_seconds
+        window_start = now - self.window_seconds
         bucket = self._hits[key]
         while bucket and bucket[0] < window_start:
             bucket.popleft()
-        if len(bucket) >= settings.login_rate_limit:
-            retry_after = max(1, int(bucket[0] + settings.login_rate_window_seconds - now))
+        if len(bucket) >= self.limit:
+            retry_after = max(1, int(bucket[0] + self.window_seconds - now))
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many sign-in attempts. Please wait and try again.",
+                detail="Too many attempts. Please wait and try again.",
                 headers={"Retry-After": str(retry_after)},
             )
         bucket.append(now)
@@ -150,3 +168,9 @@ def client_ip(request: Request) -> str:
 
 
 login_rate_limiter = LoginRateLimiter()
+
+password_reset_request_limiter = LoginRateLimiter(
+    limit=settings.password_reset_rate_limit,
+    window_seconds=settings.password_reset_rate_window_seconds,
+)
+password_reset_confirm_limiter = LoginRateLimiter(limit=20, window_seconds=900)

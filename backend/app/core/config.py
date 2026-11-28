@@ -42,6 +42,46 @@ class Settings:
     login_rate_window_seconds: int = field(
         default_factory=lambda: int(os.getenv("LOGIN_RATE_WINDOW_SECONDS", "300"))
     )
+    # Password recovery. Tokens are short-lived and single-use; the email
+    # provider is optional so the app still starts (and reports honestly) when
+    # delivery is not configured.
+    password_reset_token_minutes: int = field(
+        default_factory=lambda: int(os.getenv("PASSWORD_RESET_TOKEN_MINUTES", "30"))
+    )
+    password_reset_rate_limit: int = field(
+        default_factory=lambda: int(os.getenv("PASSWORD_RESET_RATE_LIMIT", "5"))
+    )
+    password_reset_rate_window_seconds: int = field(
+        default_factory=lambda: int(os.getenv("PASSWORD_RESET_RATE_WINDOW_SECONDS", "900"))
+    )
+    password_reset_account_limit: int = field(
+        default_factory=lambda: int(os.getenv("PASSWORD_RESET_ACCOUNT_LIMIT", "3"))
+    )
+    # Public base URL used in the reset link. When empty the API falls back to
+    # the request Origin, then to the request base URL.
+    password_reset_url_base: str = field(
+        default_factory=lambda: os.getenv("PASSWORD_RESET_URL_BASE", "").rstrip("/")
+    )
+    email_provider: str = field(
+        default_factory=lambda: os.getenv("EMAIL_PROVIDER", "none").strip().lower()
+    )
+    email_from: str = field(default_factory=lambda: os.getenv("EMAIL_FROM", "").strip())
+    email_from_name: str = field(
+        default_factory=lambda: os.getenv("EMAIL_FROM_NAME", "FacultyInsight AI").strip()
+    )
+    resend_api_key: str = field(default_factory=lambda: os.getenv("RESEND_API_KEY", "").strip())
+    smtp_host: str = field(default_factory=lambda: os.getenv("SMTP_HOST", "").strip())
+    smtp_port: int = field(default_factory=lambda: int(os.getenv("SMTP_PORT", "587")))
+    smtp_username: str = field(default_factory=lambda: os.getenv("SMTP_USERNAME", "").strip())
+    smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+    smtp_use_tls: bool = field(
+        default_factory=lambda: os.getenv("SMTP_USE_TLS", "true").strip().lower()
+        not in {"0", "false", "no", "off"}
+    )
+    smtp_use_ssl: bool = field(
+        default_factory=lambda: os.getenv("SMTP_USE_SSL", "false").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
     db_connect_timeout: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_TIMEOUT", "10")))
     db_connect_retries: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_RETRIES", "2")))
     max_page_size: int = 100

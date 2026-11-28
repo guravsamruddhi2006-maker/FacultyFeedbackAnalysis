@@ -39,6 +39,8 @@ _STUDENT_ACTIVE_SUPPORT = "004_student_archive_support"
 
 _ENROLLMENT_SUPPORT = "004_student_enrollment_roster"
 
+_PASSWORD_RECOVERY_SUPPORT = "005_password_recovery"
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS faculty_subject_selections (
     selection_id    SERIAL PRIMARY KEY,
@@ -183,6 +185,54 @@ ON CONFLICT (version) DO NOTHING;
 """
 
 
+# Password recovery: one optional student contact address plus a single-use,
+# hashed reset-token table. The token row references exactly one account, so a
+# token cannot be replayed against a different role. Nothing here touches an
+# existing password or any other row.
+_PASSWORD_RECOVERY_SQL = f"""
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version     VARCHAR(80) PRIMARY KEY,
+    applied_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE students
+    ADD COLUMN IF NOT EXISTS recovery_email VARCHAR(160);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_students_recovery_email
+    ON students(recovery_email) WHERE recovery_email IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_id        SERIAL PRIMARY KEY,
+    student_id      VARCHAR(50) REFERENCES students(student_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    faculty_id      INTEGER REFERENCES faculty(faculty_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    admin_id        INTEGER REFERENCES admins(admin_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    token_hash      CHAR(64) NOT NULL UNIQUE,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    request_ip      VARCHAR(64),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT password_reset_tokens_one_owner CHECK (
+        (student_id IS NOT NULL)::int
+        + (faculty_id IS NOT NULL)::int
+        + (admin_id IS NOT NULL)::int = 1
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_reset_student
+    ON password_reset_tokens(student_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_faculty
+    ON password_reset_tokens(faculty_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_admin
+    ON password_reset_tokens(admin_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_password_reset_expiry
+    ON password_reset_tokens(expires_at);
+
+INSERT INTO schema_migrations (version)
+VALUES ('{_PASSWORD_RECOVERY_SUPPORT}')
+ON CONFLICT (version) DO NOTHING;
+"""
+
+
 def _tables_present(conn: psycopg.Connection) -> bool:
     with conn.cursor() as cur:
         cur.execute(
@@ -258,6 +308,15 @@ def ensure_runtime_schema() -> None:
                     cur.execute(_ENROLLMENT_SQL)
             conn.commit()
             logger.info("Created the verified class roster table.")
+
+        if not _migration_applied(conn, _PASSWORD_RECOVERY_SUPPORT):
+            conn.rollback()
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_xact_lock(hashtext('facultyinsight_schema_006'))")
+                    cur.execute(_PASSWORD_RECOVERY_SQL)
+            conn.commit()
+            logger.info("Added the password recovery tables.")
 
         _schema_ready = True
     except psycopg.Error:

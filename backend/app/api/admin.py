@@ -190,12 +190,14 @@ def list_students(
         cur.execute(
             f"""
             SELECT s.student_id, s.name, s.department_id, d.name AS department_name,
-                   s.created_at, s.is_active, COUNT(fb.feedback_id)::int AS feedback_count
+                   s.created_at, s.is_active, s.recovery_email,
+                   COUNT(fb.feedback_id)::int AS feedback_count
             FROM students s
             JOIN departments d ON d.id = s.department_id
             LEFT JOIN feedback fb ON fb.student_id = s.student_id
             WHERE {where}
-            GROUP BY s.student_id, s.name, s.department_id, d.name, s.created_at, s.is_active
+            GROUP BY s.student_id, s.name, s.department_id, d.name, s.created_at,
+                     s.is_active, s.recovery_email
             ORDER BY s.student_id
             LIMIT %s OFFSET %s
             """,
@@ -220,17 +222,29 @@ def create_student_as_admin(
                 cur.execute("SELECT 1 FROM departments WHERE id = %s", (payload.department_id,))
                 if cur.fetchone() is None:
                     raise HTTPException(status_code=404, detail="Department not found.")
+                if payload.recovery_email:
+                    cur.execute(
+                        "SELECT 1 FROM students WHERE recovery_email = %s",
+                        (payload.recovery_email,),
+                    )
+                    if cur.fetchone() is not None:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="That recovery email is already linked to another student account.",
+                        )
                 cur.execute(
                     """
-                    INSERT INTO students (student_id, name, department_id, password_hash)
-                    VALUES (%s, %s, %s, %s)
-                    RETURNING student_id, name, department_id
+                    INSERT INTO students
+                        (student_id, name, department_id, password_hash, recovery_email)
+                    VALUES (%s, %s, %s, %s, %s)
+                    RETURNING student_id, name, department_id, recovery_email
                     """,
                     (
                         normalize_usn(payload.student_id),
                         payload.name.strip(),
                         payload.department_id,
                         hash_password(payload.password),
+                        payload.recovery_email,
                     ),
                 )
                 row = cur.fetchone()
@@ -249,32 +263,43 @@ def update_student_as_admin(
     conn: Connection = Depends(get_db),
 ):
     normalized_id = normalize_usn(student_id)
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM departments WHERE id = %s", (payload.department_id,))
-            if cur.fetchone() is None:
-                raise HTTPException(status_code=404, detail="Department not found.")
-            cur.execute(
-                """
-                UPDATE students
-                SET name = %s, department_id = %s
-                WHERE student_id = %s
-                RETURNING student_id, name, department_id
-                """,
-                (payload.name.strip(), payload.department_id, normalized_id),
+    try:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM departments WHERE id = %s", (payload.department_id,))
+                if cur.fetchone() is None:
+                    raise HTTPException(status_code=404, detail="Department not found.")
+                cur.execute(
+                    """
+                    UPDATE students
+                    SET name = %s, department_id = %s, recovery_email = %s
+                    WHERE student_id = %s
+                    RETURNING student_id, name, department_id, recovery_email
+                    """,
+                    (
+                        payload.name.strip(),
+                        payload.department_id,
+                        payload.recovery_email,
+                        normalized_id,
+                    ),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Student not found.")
+            write_audit(
+                conn,
+                current_user,
+                "student.update",
+                entity_type="student",
+                entity_id=normalized_id,
+                details={"fields": ["name", "department_id", "recovery_email"]},
+                request=request,
             )
-            row = cur.fetchone()
-            if row is None:
-                raise HTTPException(status_code=404, detail="Student not found.")
-        write_audit(
-            conn,
-            current_user,
-            "student.update",
-            entity_type="student",
-            entity_id=normalized_id,
-            details={"fields": ["name", "department_id"]},
-            request=request,
-        )
+    except UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="That recovery email is already linked to another student account.",
+        ) from exc
     return row
 
 
@@ -337,7 +362,7 @@ def get_student_detail(
         cur.execute(
             """
             SELECT s.student_id, s.name, s.department_id, d.name AS department_name,
-                   s.created_at, s.is_active
+                   s.created_at, s.is_active, s.recovery_email
             FROM students s JOIN departments d ON d.id = s.department_id
             WHERE s.student_id = %s
             """,
