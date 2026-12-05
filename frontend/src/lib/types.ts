@@ -238,6 +238,7 @@ export interface CompletionPeriod {
 export interface PendingStudent {
   student_id: string;
   name: string;
+  department_name: string;
 }
 
 export interface CompletionSummary {

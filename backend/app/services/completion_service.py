@@ -84,9 +84,11 @@ def _roster(conn: Connection, subject_code: str, academic_year: str, semester_nu
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT se.student_id, st.name
+            SELECT se.student_id, st.name, st.department_id,
+                   d.name AS department_name
             FROM student_enrollments se
             JOIN students st ON st.student_id = se.student_id
+            JOIN departments d ON d.id = st.department_id
             WHERE se.subject_code = %s
               AND se.academic_year = %s
               AND se.semester_number = %s

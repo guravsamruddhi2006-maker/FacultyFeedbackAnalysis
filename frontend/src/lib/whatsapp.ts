@@ -42,6 +42,44 @@ export function whatsappShareUrl(message: string): string {
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
+export interface PendingListEntry {
+  student_id: string;
+  name: string;
+  department_name?: string;
+}
+
+export interface PendingListInput extends ReminderMessageInput {
+  pendingStudents: PendingListEntry[];
+}
+
+/**
+ * Build the optional, explicit pending list.
+ *
+ * Unlike the aggregate reminder, this message contains student names and USNs.
+ * The caller must show it to the faculty member for review before it is copied
+ * or shared, and it still contains no ratings or comments.
+ */
+export function buildPendingListMessage(input: PendingListInput): string {
+  const lines = [
+    "Students Who Have Not Submitted Feedback",
+    `${input.subjectCode} — ${input.subjectName} (${input.academicYear}, Semester ${input.semesterNumber})`,
+    "",
+    `Pending: ${input.pendingCount} of ${input.eligibleCount} enrolled students.`,
+    "This list contains student names and USNs. Review it before sharing.",
+    "",
+  ];
+
+  if (!input.pendingStudents.length) {
+    return [...lines, "No pending students. Every enrolled student has submitted."].join("\n");
+  }
+
+  input.pendingStudents.forEach((student, index) => {
+    lines.push(`${index + 1}. ${student.student_id} — ${student.name}`);
+  });
+  lines.push("", "Responses remain anonymous; this list only shows who has not submitted.");
+  return lines.join("\n");
+}
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {

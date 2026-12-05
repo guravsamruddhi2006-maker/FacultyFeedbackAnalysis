@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildReminderMessage, whatsappShareUrl } from "@/lib/whatsapp";
+import { buildPendingListMessage, buildReminderMessage, whatsappShareUrl } from "@/lib/whatsapp";
 
 const INPUT = {
   subjectCode: "CS501",
@@ -48,5 +48,29 @@ describe("WhatsApp reminder", () => {
     expect(url.startsWith("https://wa.me/?text=")).toBe(true);
     expect(url).not.toContain("+");
     expect(decodeURIComponent(url.split("text=")[1])).toBe(message);
+  });
+
+  it("labels the optional pending list as containing names and USNs", () => {
+    const message = buildPendingListMessage({
+      ...INPUT,
+      pendingStudents: [
+        { student_id: "4UB26CS002", name: "Beta Student", department_name: "CSE" },
+        { student_id: "4UB26CS003", name: "Gamma Student", department_name: "CSE" },
+      ],
+    });
+
+    expect(message).toContain("Students Who Have Not Submitted Feedback");
+    expect(message).toContain("contains student names and USNs");
+    expect(message).toContain("1. 4UB26CS002 — Beta Student");
+    expect(message).toContain("2. 4UB26CS003 — Gamma Student");
+    expect(message).toContain("only shows who has not submitted");
+    // This list is identity-only; it never carries ratings or comments.
+    expect(message).not.toMatch(/rating|comment|score/i);
+  });
+
+  it("keeps the aggregate reminder identity-free", () => {
+    const message = buildReminderMessage(INPUT);
+    expect(message).not.toContain("Students Who Have Not Submitted Feedback");
+    expect(message).not.toMatch(/4UB\d/i);
   });
 });

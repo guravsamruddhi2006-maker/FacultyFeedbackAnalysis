@@ -16,7 +16,7 @@ test.describe("Deep faculty insight and comment workflows (isolated test databas
     await expect(page.getByText("Teaching overview").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Question-wise performance").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Academic-year comparison").first()).toBeVisible({ timeout: 40000 });
-    await expect(page.getByText("AI insights").first()).toBeVisible({ timeout: 40000 });
+    await expect(page.getByText("Evidence-based insights").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Strengths").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Improvement areas and recommendations").first()).toBeVisible({ timeout: 40000 });
   });

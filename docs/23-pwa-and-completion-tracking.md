@@ -32,7 +32,7 @@ PostgreSQL database. No second app, stack change or native client was added.
 ### Manifest and icons
 
 - `frontend/public/manifest.webmanifest`
-  - `name`: FacultyInsight AI
+  - `name`: FacultyInsight
   - `short_name`: FacultyInsight
   - `start_url` and `scope`: `/`
   - `display`: `standalone` (with `display_override`)
@@ -198,7 +198,13 @@ Response (abridged):
   "submitted_count": 27,
   "pending_count": 13,
   "completion_percentage": 67.5,
-  "pending_students": [{ "student_id": "4UB26CS002", "name": "..." }],
+  "pending_students": [
+    {
+      "student_id": "4UB26CS002",
+      "name": "...",
+      "department_name": "Computer Science and Engineering"
+    }
+  ],
   "privacy_notice": "...",
   "methodology": "..."
 }
@@ -227,9 +233,9 @@ row never deletes feedback.
 
 ---
 
-## 5. Pending-student PDF
+## 5. Pending-student PDF and CSV
 
-`GET /api/reports/faculty/me/completion?format=pdf&subject_code=...&academic_year=...&semester_number=...`
+`GET /api/reports/faculty/me/completion?format=pdf|csv&subject_code=...&academic_year=...&semester_number=...`
 
 - Faculty only; scope ownership is enforced exactly like the JSON endpoint.
 - Returns `409` when the verified roster is empty or absent, with an explanation
@@ -241,14 +247,18 @@ row never deletes feedback.
   - feedback-period dates and open/closed status
   - generated timestamp
   - eligible, submitted, pending and completion-percentage summary
-  - pending USN and student name table
+  - a "Students Who Have Not Submitted Feedback" table with USN, student name
+    and department
   - privacy, methodology and scope notes
-- It contains **no ratings, comments, sentiment results, feedback IDs or other
-  internal identifiers**.
-- The filename is `feedback-completion-<subject>-<year>-sem-<n>-<timestamp>.pdf`.
+- The CSV contains the same summary, a serial-numbered pending table with USN,
+  name, department, semester and subject, plus the same privacy notes.
+- Both formats contain **no ratings, comments, sentiment results, feedback IDs or
+  other internal identifiers**.
+- The filename is `feedback-completion-<subject>-<year>-sem-<n>-<timestamp>.pdf`
+  or `.csv`.
 
-The existing `downloadReport` helper appends `format=pdf`; the route accepts only
-`pdf`.
+The existing `downloadReport` helper passes the requested `format`; the route
+accepts only `pdf` and `csv`.
 
 ---
 
@@ -259,13 +269,19 @@ The existing `downloadReport` helper appends `format=pdf`; the route accepts onl
 - The user clicks **Share reminder on WhatsApp**; a `wa.me/?text=` URL opens in a
   new tab with a prefilled message. Nothing is sent automatically.
 - **Copy reminder** provides the same text for class groups or other channels.
-- The message contains subject, year, semester, aggregate submitted/eligible
-  counts and the remaining count. When everyone has submitted it says so.
+- **Review pending list** reveals an on-screen preview of the identity-bearing
+  list before anything is copied. The preview is clearly labelled as containing
+  student names and USNs, and **Copy pending list** copies only after the faculty
+  member has reviewed it.
+- The aggregate message contains subject, year, semester, aggregate
+  submitted/eligible counts and the remaining count. When everyone has submitted
+  it says so.
 - It explicitly states that responses are anonymous and faculty never see who
   submitted which rating or comment.
 - It never asks for or uses phone numbers, never scrapes contacts and never
   exposes student identities.
-- The pending list is shared only by manually attaching the downloaded PDF.
+- The pending list can also be shared by manually attaching the downloaded
+  PDF/CSV.
 
 ---
 
@@ -306,17 +322,19 @@ $env:TEST_DB_NAME = "faculty_feedback_test"
 .\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
-Result: **86 passed** (77 pre-existing + 9 new completion/roster/PDF tests).
+Result: **102 passed** (including the completion/roster/PDF/CSV tests).
 
 New coverage in `backend/tests/test_completion.py`:
 
 - no roster → explicit `roster_available: false`, zero counts
-- roster counts, percentage and pending list
+- roster counts, percentage and pending list (including department)
 - feedback from a non-roster student is ignored
 - submitted student ID, comments and feedback IDs are absent from the response
 - faculty B cannot read faculty A's scope (404), and can read their own subject
 - students receive 403
 - PDF without a roster returns 409; with a roster returns a real PDF attachment
+- CSV lists only pending students, includes department, and never the submitter
+- CSV export is limited to the faculty member's own subject; students receive 403
 - administrator single/bulk add, duplicate idempotency, removal and audit log
 - archived students are rejected
 - subject/semester scope mismatch is rejected
@@ -331,21 +349,18 @@ npm test
 npm run build
 ```
 
-- Vitest: **21 passed** across 6 files.
-  - WhatsApp message privacy and `wa.me` encoding
+- Vitest: **33 passed** across 7 files.
+  - aggregate WhatsApp message privacy and `wa.me` encoding
+  - explicit pending-list preview and identity labelling
   - PWA manifest/icon/service-worker/offline-shell integrity
-  - completion page counts, pending-only list and unavailable-roster state
+  - completion page counts, pending-only list, empty states, CSV/PDF actions
   - existing password, protected-route and auth tests
 - `tsc --noEmit && vite build`: passed.
-- Playwright (`npx playwright test e2e/pwa.spec.ts`): **8 passed**.
-  - manifest and touch icon reachable, icons valid
-  - offline page served
-  - sign-in page at 320/375/430/768/1366/1920 px with no horizontal overflow
-  - primary controls visible at every width
-
-The existing Playwright auth/deep specs were not rerun in this pass; they require
-the backend on the isolated test database and mutate shared fixture rows. No
-existing API contract or route used by those specs was removed.
+- Playwright (`npx playwright test --workers=1`): **40 passed**.
+  - completion tracker against the isolated test database: counts, pending
+    identities, review preview, PDF/CSV downloads, WhatsApp URL, empty states,
+    and cross-faculty rejection
+  - existing public, auth, PWA, role and deep workflow specs
 
 ### Browser/product checks still requiring manual review
 

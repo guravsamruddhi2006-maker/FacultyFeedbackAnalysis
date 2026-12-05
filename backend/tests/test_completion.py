@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from .conftest import submit_feedback
+from .pdf_text import extract_pdf_text
 
 SCOPE = {
     "subject_code": "CS501",
@@ -83,6 +84,11 @@ def test_completion_counts_only_verified_roster_and_keeps_feedback_anonymous(
     assert body["pending_count"] == 1
     assert body["completion_percentage"] == 50.0
     assert [row["student_id"] for row in body["pending_students"]] == [data["second_student_id"]]
+    assert body["pending_students"][0]["name"] == "Second Student"
+    assert (
+        body["pending_students"][0]["department_name"]
+        == "Computer Science and Engineering"
+    )
     # The response must not leak the submitted student, feedback content or IDs.
     assert data["student_id"] not in response.text
     assert "private comment" not in response.text
@@ -157,6 +163,66 @@ def test_completion_pdf_contains_pending_students_and_requires_a_roster(
     assert "attachment" in response.headers["content-disposition"]
     assert "feedback-completion-CS501" in response.headers["content-disposition"]
     assert response.content.startswith(b"%PDF")
+    text = extract_pdf_text(response.content)
+    assert "FacultyInsight" in text
+    assert "FacultyInsight AI" not in text
+
+
+def test_completion_csv_lists_only_pending_students(
+    client: TestClient,
+    db,
+    data: dict,
+    faculty_a_headers: dict,
+    student_headers: dict,
+) -> None:
+    _enroll(db, [data["student_id"], data["second_student_id"]])
+    submit_feedback(
+        client,
+        data,
+        student_headers,
+        offering_key="a",
+        comment="A secret comment that must never reach the completion export.",
+    )
+
+    response = client.get(
+        "/api/reports/faculty/me/completion",
+        headers=faculty_a_headers,
+        params={**SCOPE, "format": "csv"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "feedback-completion-CS501" in response.headers["content-disposition"]
+    body = response.content.decode("utf-8")
+    assert "FacultyInsight - Student Feedback Completion Report" in body
+    assert "FacultyInsight AI" not in body
+    assert "Students Who Have Not Submitted Feedback" in body
+    assert "Second Student" in body
+    assert data["second_student_id"] in body
+    assert "Computer Science and Engineering" in body
+    assert "Completion %" in body
+    assert "50.0" in body
+    # The student who submitted, and any comment, must never appear.
+    assert data["student_id"] not in body
+    assert "secret comment" not in body
+
+
+def test_completion_export_is_limited_to_the_faculty_members_own_subject(
+    client: TestClient, data: dict, faculty_b_headers: dict, student_headers: dict
+) -> None:
+    response = client.get(
+        "/api/reports/faculty/me/completion",
+        headers=faculty_b_headers,
+        params={**SCOPE, "format": "csv"},
+    )
+    assert response.status_code == 404
+
+    student = client.get(
+        "/api/reports/faculty/me/completion",
+        headers=student_headers,
+        params={**SCOPE, "format": "csv"},
+    )
+    assert student.status_code == 403
 
 
 def test_admin_manages_the_verified_roster(

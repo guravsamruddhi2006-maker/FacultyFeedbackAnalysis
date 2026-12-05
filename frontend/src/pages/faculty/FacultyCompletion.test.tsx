@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { ToastProvider } from "@/context/ToastContext";
@@ -31,7 +32,13 @@ function completion(overrides: Partial<CompletionSummary> = {}): CompletionSumma
     submitted_count: 1,
     pending_count: 1,
     completion_percentage: 50,
-    pending_students: [{ student_id: "4UB26CS002", name: "Beta Student" }],
+    pending_students: [
+      {
+        student_id: "4UB26CS002",
+        name: "Beta Student",
+        department_name: "Computer Science and Engineering",
+      },
+    ],
     privacy_notice:
       "Completion tracking shows only whether a student submitted. Faculty never see who submitted which rating or comment.",
     methodology:
@@ -75,9 +82,14 @@ describe("FacultyCompletionPage", () => {
     stubApi(completion());
     renderPage();
 
-    expect(await screen.findByText("Pending students")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Students Who Have Not Submitted Feedback"),
+    ).toBeInTheDocument();
     expect(await screen.findByText("Beta Student")).toBeInTheDocument();
     expect(screen.getByText("4UB26CS002")).toBeInTheDocument();
+    expect(screen.getByText("Computer Science and Engineering")).toBeInTheDocument();
+    expect(screen.getByText("S.No")).toBeInTheDocument();
+    expect(screen.getByText("Department")).toBeInTheDocument();
     expect(screen.getByText("50.0%")).toBeInTheDocument();
     expect(screen.getByText("1 / 2 (50.0%)")).toBeInTheDocument();
 
@@ -88,9 +100,58 @@ describe("FacultyCompletionPage", () => {
     expect(
       screen.getByRole("button", { name: /Download pending PDF/i }),
     ).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Download CSV/i })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: /Share reminder on WhatsApp/i }),
     ).toBeEnabled();
+  });
+
+  it("shows the pending list inline for review before it is copied", async () => {
+    stubApi(completion());
+    renderPage();
+
+    const review = await screen.findByRole("button", { name: /Review pending list/i });
+    expect(review).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(review);
+
+    const preview = (await screen.findByLabelText(
+      "Pending list preview",
+    )) as HTMLTextAreaElement;
+    expect(review).toHaveAttribute("aria-expanded", "true");
+    expect(preview.value).toContain("Students Who Have Not Submitted Feedback");
+    expect(preview.value).toContain("4UB26CS002 — Beta Student");
+    expect(preview.value).toContain("contains student names and USNs");
+    // The submitted student must never appear in the review list either.
+    expect(preview.value).not.toContain("4UB26CS001");
+  });
+
+  it("shows an explicit empty state when everyone has submitted", async () => {
+    stubApi(
+      completion({
+        submitted_count: 2,
+        pending_count: 0,
+        completion_percentage: 100,
+        pending_students: [],
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Everyone has submitted")).toBeInTheDocument();
+    expect(screen.getByText("2 / 2 (100.0%)")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Review pending list/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when no feedback period is configured", async () => {
+    stubApi(completion({ period: null }));
+    renderPage();
+
+    expect(
+      await screen.findByText("Feedback period not configured"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No feedback period")).toBeInTheDocument();
   });
 
   it("disables exports and explains when no verified roster exists", async () => {
@@ -107,10 +168,13 @@ describe("FacultyCompletionPage", () => {
     renderPage();
 
     expect(
-      await screen.findByText("Verified class roster not available"),
+      await screen.findByText("No enrolled students on the verified roster"),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Download pending PDF/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Download CSV/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Share reminder on WhatsApp/i }),

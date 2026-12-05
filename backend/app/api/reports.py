@@ -54,14 +54,14 @@ def faculty_report(
 
 @router.get("/faculty/me/completion")
 def faculty_completion_report(
-    format: str = Query(default="pdf", pattern="^pdf$"),
+    format: str = Query(default="pdf", pattern="^(csv|pdf)$"),
     subject_code: str = Query(min_length=2, max_length=20),
     academic_year: str = Query(pattern=r"^[0-9]{4}-[0-9]{2}$"),
     semester_number: int = Query(ge=1, le=8),
     current_user: Principal = Depends(faculty_required),
     conn: Connection = Depends(get_db),
 ):
-    """Download the pending-student PDF for one owned subject and period."""
+    """Download the pending-student PDF or CSV for one owned subject and period."""
     try:
         content, media_type, filename = build_completion_report(
             conn,
@@ -69,12 +69,12 @@ def faculty_completion_report(
             subject_code=subject_code.strip().upper(),
             academic_year=academic_year,
             semester_number=semester_number,
+            fmt=format,
         )
     except CompletionScopeNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RosterUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    _ = format
     return _response(content, media_type, filename)
 
 

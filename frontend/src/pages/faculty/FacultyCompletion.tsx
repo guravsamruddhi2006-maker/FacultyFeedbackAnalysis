@@ -4,8 +4,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Copy,
   Download,
+  FileSpreadsheet,
   MessageCircle,
   RefreshCw,
   Users,
@@ -32,7 +34,7 @@ import { useToast } from "@/context/ToastContext";
 import { useApi } from "@/hooks/useApi";
 import { ApiError, downloadReport } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
-import { buildReminderMessage, copyToClipboard, whatsappShareUrl } from "@/lib/whatsapp";
+import { buildReminderMessage, buildPendingListMessage, copyToClipboard, whatsappShareUrl } from "@/lib/whatsapp";
 import type { CompletionSummary, FacultySelection } from "@/lib/types";
 
 interface Filters {
@@ -50,6 +52,8 @@ export function FacultyCompletionPage() {
     subject_code: "",
   });
   const [exporting, setExporting] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [showPendingList, setShowPendingList] = useState(false);
 
   const list = useMemo(
     () => (selections.data ?? []).filter((item) => item.is_active),
@@ -147,6 +151,20 @@ export function FacultyCompletionPage() {
       })
     : "";
 
+  const pendingList = data
+    ? buildPendingListMessage({
+        subjectCode: data.subject_code,
+        subjectName: data.subject_name,
+        academicYear: data.academic_year,
+        semesterNumber: data.semester_number,
+        eligibleCount: data.eligible_count,
+        submittedCount: data.submitted_count,
+        pendingCount: data.pending_count,
+        completionPercentage: data.completion_percentage,
+        pendingStudents: data.pending_students,
+      })
+    : "";
+
   const downloadPdf = async () => {
     if (!data?.roster_available || !query) return;
     setExporting(true);
@@ -167,6 +185,26 @@ export function FacultyCompletionPage() {
     }
   };
 
+  const downloadCsv = async () => {
+    if (!data?.roster_available || !query) return;
+    setExportingCsv(true);
+    try {
+      await downloadReport(
+        `/reports/faculty/me/completion?${query.split("?")[1]}`,
+        "csv",
+        `feedback-completion-${data.subject_code}.csv`,
+      );
+      notify("Completion CSV downloaded.", "success");
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : "The completion CSV could not be downloaded.",
+        "error",
+      );
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const shareWhatsApp = () => {
     if (!reminder) return;
     window.open(whatsappShareUrl(reminder), "_blank", "noopener,noreferrer");
@@ -177,6 +215,17 @@ export function FacultyCompletionPage() {
     const copied = await copyToClipboard(reminder);
     notify(
       copied ? "Reminder copied. Paste it into your class group." : "The reminder could not be copied.",
+      copied ? "success" : "error",
+    );
+  };
+
+  const copyPendingList = async () => {
+    if (!pendingList) return;
+    const copied = await copyToClipboard(pendingList);
+    notify(
+      copied
+        ? "Pending list copied. Review it before sharing."
+        : "The pending list could not be copied.",
       copied ? "success" : "error",
     );
   };
@@ -369,7 +418,7 @@ export function FacultyCompletionPage() {
               )}
 
               {!data.roster_available ? (
-                <Alert variant="warning" title="Verified class roster not available">
+                <Alert variant="warning" title="No enrolled students on the verified roster">
                   <p>
                     Completion cannot be calculated because no active students are on the verified
                     roster for this subject, year and semester. Registered students are never assumed
@@ -377,7 +426,7 @@ export function FacultyCompletionPage() {
                   </p>
                   <p className="mt-2">
                     Ask an administrator to add the class roster under <strong>Class rosters</strong>.
-                    Pending lists and PDF exports stay disabled until a verified roster exists.
+                    Pending lists and PDF/CSV exports stay disabled until a verified roster exists.
                   </p>
                 </Alert>
               ) : (
@@ -390,6 +439,15 @@ export function FacultyCompletionPage() {
                       onClick={() => void downloadPdf()}
                     >
                       Download pending PDF
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={<FileSpreadsheet className="h-3.5 w-3.5" />}
+                      loading={exportingCsv}
+                      onClick={() => void downloadCsv()}
+                    >
+                      Download CSV
                     </Button>
                     <Button
                       size="sm"
@@ -407,11 +465,45 @@ export function FacultyCompletionPage() {
                     >
                       Copy reminder
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<ClipboardList className="h-3.5 w-3.5" />}
+                      onClick={() => setShowPendingList((current) => !current)}
+                      aria-expanded={showPendingList}
+                    >
+                      {showPendingList ? "Hide pending list" : "Review pending list"}
+                    </Button>
                   </div>
+                  {showPendingList ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+                      <p className="text-sm font-medium text-amber-900">
+                        Pending list preview — contains student names and USNs
+                      </p>
+                      <p className="mt-1 text-xs text-amber-800">
+                        Review this text first. It lists only students who have not submitted and
+                        never includes ratings, comments or who submitted what.
+                      </p>
+                      <textarea
+                        aria-label="Pending list preview"
+                        className="mt-3 h-48 w-full resize-y rounded-md border border-amber-200 bg-white p-3 font-mono text-xs text-slate-700"
+                        readOnly
+                        value={pendingList}
+                      />
+                      <Button
+                        size="sm"
+                        className="mt-2"
+                        icon={<Copy className="h-3.5 w-3.5" />}
+                        onClick={() => void copyPendingList()}
+                      >
+                        Copy pending list
+                      </Button>
+                    </div>
+                  ) : null}
                   <p className="text-xs leading-relaxed text-slate-500">
-                    WhatsApp opens with a prepared message. You control whether to send it. Attach
-                    the downloaded PDF manually if you want to share the pending list. No phone
-                    numbers are used, and nothing is sent automatically.
+                    WhatsApp opens with a prepared aggregate reminder. You control whether to send
+                    it. Attach the downloaded PDF or CSV manually if you want to share the pending
+                    list. No phone numbers are used, and nothing is sent automatically.
                   </p>
                 </>
               )}
@@ -421,10 +513,10 @@ export function FacultyCompletionPage() {
           {data.roster_available ? (
             <Card>
               <CardHeader>
-                <CardTitle>Pending students</CardTitle>
+                <CardTitle>Students Who Have Not Submitted Feedback</CardTitle>
                 <p className="text-sm text-slate-500">
-                  Only students who have not submitted are listed. This does not reveal who submitted
-                  which rating or comment.
+                  Only enrolled students who have not submitted are listed. This does not reveal who
+                  submitted which rating or comment.
                 </p>
               </CardHeader>
               <CardContent>
@@ -432,18 +524,24 @@ export function FacultyCompletionPage() {
                   <Table>
                     <thead>
                       <tr>
-                        <Th>USN</Th>
+                        <Th className="w-12">S.No</Th>
                         <Th>Student name</Th>
-                        <Th>Status</Th>
+                        <Th>USN</Th>
+                        <Th>Department</Th>
+                        <Th>Semester</Th>
+                        <Th>Subject</Th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.pending_students.map((student) => (
+                      {data.pending_students.map((student, index) => (
                         <tr key={student.student_id}>
-                          <Td className="font-medium text-slate-900">{student.student_id}</Td>
-                          <Td>{student.name}</Td>
+                          <Td className="text-slate-500">{index + 1}</Td>
+                          <Td className="font-medium text-slate-900">{student.name}</Td>
+                          <Td>{student.student_id}</Td>
+                          <Td>{student.department_name || "—"}</Td>
+                          <Td>Semester {data.semester_number}</Td>
                           <Td>
-                            <Badge variant="warning">Pending</Badge>
+                            {data.subject_code} — {data.subject_name}
                           </Td>
                         </tr>
                       ))}
@@ -465,7 +563,13 @@ export function FacultyCompletionPage() {
             <p className="mt-2">{data.methodology}</p>
           </Alert>
         </>
-      ) : completion.loading ? null : query ? (
+      ) : completion.loading ? null : completion.error ? (
+        <EmptyState
+          title="Subject unavailable"
+          description="This subject is not one of your active subjects for the selected academic year and semester. Choose a subject you teach, or add it under My subjects."
+          icon={<AlertTriangle className="h-6 w-6" />}
+        />
+      ) : query ? (
         <EmptyState
           title="Completion unavailable"
           description="Select one of your active subjects to see its completion status."
