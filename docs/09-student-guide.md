@@ -1,6 +1,6 @@
 # 09 — Student Guide
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This guide walks a student through registration, submitting feedback and understanding what happens next.
 

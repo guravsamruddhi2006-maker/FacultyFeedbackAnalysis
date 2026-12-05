@@ -1,10 +1,10 @@
 # 01 — Project Overview
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 ## 1.1 What this project is
 
-FacultyInsight AI is a full-stack web application for collecting **anonymous student feedback** about faculty teaching and turning it into **explainable, evidence-based analytics**.
+FacultyInsight is a full-stack web application for collecting **anonymous student feedback** about faculty teaching and turning it into **explainable, evidence-based analytics**.
 
 It is built for a single Computer Science and Engineering (CSE) department and supports three roles:
 
@@ -27,7 +27,7 @@ Collecting teaching feedback in a college department is usually done with paper 
 - **There is no link** between a subject, the faculty who teaches it, and the feedback for that exact offering.
 - **Insights are guesses** — "students seem unhappy" — rather than numbers and quoted themes.
 
-FacultyInsight AI addresses each of these directly.
+FacultyInsight addresses each of these directly.
 
 ## 1.3 Objectives
 

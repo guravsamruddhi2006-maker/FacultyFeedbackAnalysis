@@ -1,4 +1,4 @@
-# FacultyInsight AI — Testing Documentation
+# FacultyInsight — Testing Documentation
 
 ## Backend
 

@@ -1,4 +1,4 @@
-# FacultyInsight AI — Project Audit
+# FacultyInsight — Project Audit
 
 **Audit date:** 2026-11-10  
 **Scope:** Existing `faculty-feedback-system` worktree, source/configuration/test files, SQL artifacts, and a read-only inspection of the configured PostgreSQL database. No application files other than this audit were changed. No database writes or test suites were run.

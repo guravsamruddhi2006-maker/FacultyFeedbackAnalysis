@@ -1,12 +1,12 @@
-# Phase 21 Final Report — FacultyInsight AI
+# Phase 21 Final Report — FacultyInsight
 
-**Project:** FacultyInsight AI – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
+**Project:** FacultyInsight – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
 **Report date:** 2026-11-19
-**Phase context:** Phase 21 — FacultyInsight AI Free Deployment (Vercel Hobby + Neon Free)
+**Phase context:** Phase 21 — FacultyInsight Free Deployment (Vercel Hobby + Neon Free)
 
 ## 1. Deployment objective
 
-Deploy the complete FacultyInsight AI application (React frontend + FastAPI backend + PostgreSQL database + AI/ML + file
+Deploy the complete FacultyInsight application (React frontend + FastAPI backend + PostgreSQL database + AI/ML + file
 exports) using:
 
 - **Vercel Hobby** — React frontend + FastAPI backend.
@@ -61,7 +61,7 @@ Strict budget: **₹0** (no paid services, subscriptions, upgrades or purchases)
 - Approved new public repository: `https://github.com/guravsamruddhi2006-maker/FacultyFeedbackAnalysis.git`.
 - Added remote `new-origin` (existing `origin`/`facultyfeedback` left unchanged).
 - Prepared file set verified via dry-run and staged: **128 files** (18264 insertions); commit `09fa15a` —
-  `chore: prepare FacultyInsight AI project for public GitHub repository`.
+  `chore: prepare FacultyInsight project for public GitHub repository`.
 - Pushed to `new-origin` main; remote HEAD/main confirmed at `09fa15a691d9bb0ad2732400ad76c48690533053`.
 - Verified public repository tree contents (no `.env`, DB backups, build artifacts, node_modules included).
 

@@ -16,7 +16,7 @@ from app.db import db_transaction
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Create a FacultyInsight AI administrator.")
+    parser = argparse.ArgumentParser(description="Create a FacultyInsight administrator.")
     parser.add_argument("--name", required=True)
     parser.add_argument("--email", required=True)
     parser.add_argument("--password", help="Password (prompted securely when omitted)")

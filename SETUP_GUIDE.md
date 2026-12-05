@@ -1,4 +1,4 @@
-# FacultyInsight AI — Setup Guide
+# FacultyInsight — Setup Guide
 
 ## Prerequisites
 

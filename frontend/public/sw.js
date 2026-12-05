@@ -1,4 +1,4 @@
-/* FacultyInsight AI service worker.
+/* FacultyInsight service worker.
  *
  * The app shell and static assets are cached so the installed app opens quickly
  * and shows a branded offline page when the network is unavailable. API requests

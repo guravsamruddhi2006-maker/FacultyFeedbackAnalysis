@@ -1,6 +1,6 @@
 # 12 — Subject Selection and Requests
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This is the most important business rule in the system: **who decides which subjects a faculty member teaches, and how does a subject become visible to students?**
 

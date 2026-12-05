@@ -1,4 +1,4 @@
-# FacultyInsight AI — Project Progress
+# FacultyInsight — Project Progress
 
 Last updated: 2026-11-16
 
@@ -141,7 +141,7 @@ Last updated: 2026-11-16
 - [x] Full Playwright E2E re-run after fix: **26 passed, 0 failed** (incl. deep specs); runtime health OK.
 - [x] Created `PHASE_20_FINAL_REPORT.md`.
 
-## Phase 21 — FacultyInsight AI Free Deployment (Vercel Hobby + Neon Free)
+## Phase 21 — FacultyInsight Free Deployment (Vercel Hobby + Neon Free)
 
 - [x] Inspected complete project for Vercel/Neon compatibility (FastAPI ASGI, lexicon AI path, heavy ML deps, static SPA, Neon DB).
 - [x] Prepared minimal Vercel configuration: `vercel.json` + `api/index.py` (existing FastAPI app preserved).

@@ -1,4 +1,4 @@
-# FacultyInsight AI — Deployment Guide
+# FacultyInsight — Deployment Guide
 
 ## 1. Production build
 

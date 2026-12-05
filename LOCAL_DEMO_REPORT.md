@@ -1,6 +1,6 @@
-# FacultyInsight AI — Local Demo Report
+# FacultyInsight — Local Demo Report
 
-**Project:** FacultyInsight AI – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
+**Project:** FacultyInsight – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
 **Report date:** 2026-11-17 (updated during local end-to-end demonstration preparation)
 **Repository:** `E:\samruddhi\faculty-feedback-system`
 

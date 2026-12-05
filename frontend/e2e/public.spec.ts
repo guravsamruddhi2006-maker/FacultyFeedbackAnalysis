@@ -4,6 +4,8 @@ test.describe("Public entry", () => {
   test("the site opens directly on the sign-in page", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveTitle("FacultyInsight");
+    await expect(page.getByText("FacultyInsight", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   });
 

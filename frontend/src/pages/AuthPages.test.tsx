@@ -35,6 +35,7 @@ describe("authentication pages", () => {
     renderPage(<LoginPage />);
 
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("FacultyInsight")).toBeInTheDocument();
     expect(screen.queryByText(/Turning student feedback/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Better teaching, together/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Academic feedback platform/i)).not.toBeInTheDocument();

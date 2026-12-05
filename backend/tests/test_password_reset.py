@@ -49,6 +49,30 @@ def token_from(messages: list[OutgoingEmail]) -> str:
     return match.group(1)
 
 
+def test_password_reset_email_uses_current_brand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[OutgoingEmail] = []
+
+    def capture(message: OutgoingEmail) -> bool:
+        sent.append(message)
+        return True
+
+    monkeypatch.setattr(password_reset.email_service, "send_email", capture)
+    delivered = password_reset.send_password_reset_email(
+        "alpha@test.local",
+        "https://app.test/reset?token=example",
+        datetime.now(timezone.utc) + timedelta(minutes=30),
+    )
+
+    assert delivered is True
+    assert len(sent) == 1
+    message = sent[0]
+    for value in (message.subject, message.text, message.html or ""):
+        assert "FacultyInsight" in value
+        assert "FacultyInsight AI" not in value
+
+
 def confirm(client: TestClient, token: str, password: str = NEW_PASSWORD):
     return client.post(
         CONFIRM_URL,

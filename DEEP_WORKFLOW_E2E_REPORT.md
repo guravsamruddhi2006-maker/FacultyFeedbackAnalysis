@@ -1,11 +1,11 @@
-# Deep Workflow E2E Report — FacultyInsight AI
+# Deep Workflow E2E Report — FacultyInsight
 
 Date: 2026-11-18 (final clean runs in this phase)
 Phase context: Phase 18 follow-up — deep-workflow browser end-to-end testing.
 
 ## 1. Objective
 
-Run deep browser end-to-end workflows for the FacultyInsight AI local demo using
+Run deep browser end-to-end workflows for the FacultyInsight local demo using
 Playwright against the **isolated test database**, covering admin, faculty and student
 deep flows, and confirm the previously fixed post-login redirect bug stayed fixed.
 
@@ -133,7 +133,7 @@ Deep E2E focused run: `npx playwright test e2e/deep --workers=1` → **8 passed,
 
 ## 10. Conclusion
 
-Deep-workflow browser E2E testing for the FacultyInsight AI local demo is complete for the exercised
+Deep-workflow browser E2E testing for the FacultyInsight local demo is complete for the exercised
 admin/faculty/student flows. Final deep results: **8/8 passed**. Full verification suite results:
 backend **51 passed**, frontend unit **4 passed**, production build **passed**, Playwright **17/17 passed**.
 The genuine post-login redirect bug was fixed and re-verified through deep browser E2E.

@@ -1,4 +1,4 @@
-# FacultyInsight AI — Challenges and Solutions
+# FacultyInsight — Challenges and Solutions
 
 ## 1. Empty/incorrect frontend app module
 

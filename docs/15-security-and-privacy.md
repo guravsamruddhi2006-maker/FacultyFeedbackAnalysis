@@ -1,6 +1,6 @@
 # 15 — Security and Privacy
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page describes the protections that are actually implemented. It separates what the code enforces from operational practices the operator must follow.
 

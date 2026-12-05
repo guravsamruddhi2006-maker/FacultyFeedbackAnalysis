@@ -1,10 +1,10 @@
 # 08 — Authentication and Authorization
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 ## 8.1 Model
 
-FacultyInsight AI uses **stateless JWT authentication** with **role-based access control (RBAC)**.
+FacultyInsight uses **stateless JWT authentication** with **role-based access control (RBAC)**.
 
 ```text
 Login ──► verify password (bcrypt) ──► issue JWT (HS256, 30 min)

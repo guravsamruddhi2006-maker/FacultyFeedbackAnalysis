@@ -1,6 +1,6 @@
 # 06 — Migrations and Seeding
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page explains how the database is created, seeded and upgraded. All migrations are **additive**: they create or alter, never drop or truncate user data.
 

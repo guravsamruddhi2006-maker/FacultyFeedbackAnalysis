@@ -125,14 +125,14 @@ export function PwaManager() {
           <div
             className="pointer-events-auto w-full rounded-xl border border-slate-200 bg-white p-4 shadow-academic"
             role="region"
-            aria-label="Install FacultyInsight AI"
+            aria-label="Install FacultyInsight"
           >
             <div className="flex items-start gap-3">
               <div className="rounded-lg bg-primary p-2 text-white">
                 <Download className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-900">Install FacultyInsight AI</p>
+                <p className="text-sm font-semibold text-slate-900">Install FacultyInsight</p>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   {ios
                     ? "Add the app to your Home Screen for a full-screen, app-like experience."
@@ -164,8 +164,8 @@ export function PwaManager() {
 
       <Modal
         open={helpOpen}
-        title="Install FacultyInsight AI"
-        description="FacultyInsight AI is a secure web app. It is not a native APK or an App Store download."
+        title="Install FacultyInsight"
+        description="FacultyInsight is a secure web app. It is not a native APK or an App Store download."
         onClose={() => setHelpOpen(false)}
         footer={
           <Button variant="outline" onClick={() => setHelpOpen(false)}>

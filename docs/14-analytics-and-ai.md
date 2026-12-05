@@ -1,6 +1,6 @@
 # 14 — Analytics and AI
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page explains exactly how the numbers and the "AI" features are produced — and what they do **not** claim.
 

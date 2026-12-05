@@ -1,4 +1,4 @@
-# FacultyInsight AI — API Documentation
+# FacultyInsight — API Documentation
 
 Base URL: `http://localhost:8000/api` (configurable via `API_PREFIX`).
 

@@ -1,4 +1,4 @@
-"""Vercel serverless entry for the FacultyInsight AI FastAPI application.
+"""Vercel serverless entry for the FacultyInsight FastAPI application.
 
 Exposes the existing FastAPI ASGI application (`app.main:app`) as a Vercel
 Python serverless function at /api. No application code is changed; the existing

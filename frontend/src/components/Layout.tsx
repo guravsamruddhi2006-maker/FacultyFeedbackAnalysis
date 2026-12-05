@@ -53,7 +53,7 @@ function Brand() {
       <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white shadow-sm ring-1 ring-teal-400/50">
         <GraduationCap className="h-5 w-5" />
       </div>
-      <p className="font-display text-base font-semibold leading-tight text-slate-900">FacultyInsight AI</p>
+      <p className="font-display text-base font-semibold leading-tight text-slate-900">FacultyInsight</p>
     </div>
   );
 }

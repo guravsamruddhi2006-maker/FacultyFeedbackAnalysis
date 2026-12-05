@@ -1,6 +1,6 @@
 # Password recovery
 
-FacultyInsight AI supports self-service password recovery for all three roles:
+FacultyInsight supports self-service password recovery for all three roles:
 students (USN), faculty (email) and administrators (email). The feature is
 additive: existing sign-in, registration, approval and authorization behaviour
 is unchanged.
@@ -49,7 +49,7 @@ Set these in `.env` locally, and in the Vercel project for Preview/Production:
 | `PASSWORD_RESET_URL_BASE` | Yes in production | Public origin of the SPA, e.g. `https://your-app.vercel.app`. The API refuses to build a link from an untrusted `Host`/`Origin` header in production. |
 | `EMAIL_PROVIDER` | Yes | `resend`, `smtp` or `none` (default). |
 | `EMAIL_FROM` | Yes | Verified sender address. |
-| `EMAIL_FROM_NAME` | No | Display name, defaults to `FacultyInsight AI`. |
+| `EMAIL_FROM_NAME` | No | Display name, defaults to `FacultyInsight`. |
 | `RESEND_API_KEY` | For Resend | Server-side only; never exposed to the frontend. |
 | `SMTP_HOST`, `SMTP_PORT` | For SMTP | Default port 587. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Usually | Leave blank only for an unauthenticated relay. |

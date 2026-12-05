@@ -1,4 +1,4 @@
-# FacultyInsight AI — Implementation Plan
+# FacultyInsight — Implementation Plan
 
 ## Objective
 

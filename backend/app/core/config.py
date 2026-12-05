@@ -20,7 +20,7 @@ def _csv_env(name: str, default: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
-    app_name: str = "FacultyInsight AI"
+    app_name: str = "FacultyInsight"
     app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
     api_prefix: str = "/api"
     jwt_secret_key: str = field(default_factory=lambda: os.getenv("JWT_SECRET_KEY", ""))
@@ -67,7 +67,7 @@ class Settings:
     )
     email_from: str = field(default_factory=lambda: os.getenv("EMAIL_FROM", "").strip())
     email_from_name: str = field(
-        default_factory=lambda: os.getenv("EMAIL_FROM_NAME", "FacultyInsight AI").strip()
+        default_factory=lambda: os.getenv("EMAIL_FROM_NAME", "FacultyInsight").strip()
     )
     resend_api_key: str = field(default_factory=lambda: os.getenv("RESEND_API_KEY", "").strip())
     smtp_host: str = field(default_factory=lambda: os.getenv("SMTP_HOST", "").strip())

@@ -1,4 +1,4 @@
-# FacultyInsight AI — AI / ML Documentation
+# FacultyInsight — AI / ML Documentation
 
 ## 1. Overview
 

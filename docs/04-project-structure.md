@@ -1,6 +1,6 @@
 # 04 — Project Structure
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page maps the repository so you can find code quickly.
 

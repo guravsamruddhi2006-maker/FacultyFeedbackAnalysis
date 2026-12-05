@@ -1,6 +1,6 @@
 # AGENTS.md
 
-FacultyInsight AI is a three-tier app: React 18 SPA (`frontend/`) → FastAPI (`backend/app/`) → PostgreSQL 18 (`database/`). Production runs on Vercel + Neon; Docker Compose is the local container path.
+FacultyInsight is a three-tier app: React 18 SPA (`frontend/`) → FastAPI (`backend/app/`) → PostgreSQL 18 (`database/`). Production runs on Vercel + Neon; Docker Compose is the local container path.
 
 ## Read this first
 

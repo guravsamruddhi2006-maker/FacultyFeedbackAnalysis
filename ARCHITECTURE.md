@@ -1,4 +1,4 @@
-# FacultyInsight AI — Architecture
+# FacultyInsight — Architecture
 
 **Version:** 1.0 (recovery baseline + Phase 2 delivery)
 

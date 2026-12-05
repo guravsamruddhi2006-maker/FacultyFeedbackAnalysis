@@ -94,8 +94,9 @@ def build_completion_report(
     subject_code: str,
     academic_year: str,
     semester_number: int,
+    fmt: str = "pdf",
 ) -> tuple[bytes, str, str]:
-    """Build the pending-student PDF from the verified roster only."""
+    """Build the pending-student PDF or CSV from the verified roster only."""
     data = get_completion(
         conn,
         faculty_id,
@@ -124,8 +125,11 @@ def build_completion_report(
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     filename = (
         f"feedback-completion-{data['subject_code']}-{academic_year}-"
-        f"sem-{semester_number}-{stamp}.pdf"
+        f"sem-{semester_number}-{stamp}.{fmt}"
     )
+
+    if fmt == "csv":
+        return _completion_csv(data, faculty_name, period_text), "text/csv; charset=utf-8", filename
 
     styles = _styles()
     buffer = io.BytesIO()
@@ -138,7 +142,7 @@ def build_completion_report(
         bottomMargin=20 * mm,
     )
     story: list[Any] = [
-        Paragraph("FacultyInsight AI", styles["Title"]),
+        Paragraph("FacultyInsight", styles["Title"]),
         Paragraph("Student Feedback Completion Report", styles["Heading1"]),
         Paragraph(_safe(f"Faculty: {faculty_name}"), styles["Normal"]),
         Paragraph(
@@ -187,7 +191,7 @@ def build_completion_report(
     story.extend(
         [
             summary,
-            Paragraph("Pending students", styles["SectionTitle"]),
+            Paragraph("Students Who Have Not Submitted Feedback", styles["SectionTitle"]),
             Paragraph(
                 _safe(
                     "The students below are on the verified roster and have not submitted "
@@ -200,12 +204,16 @@ def build_completion_report(
     if data["pending_students"]:
         story.append(
             _table(
-                [["USN", "Student name"]]
+                [["USN", "Student name", "Department"]]
                 + [
-                    [row["student_id"], row["name"]]
+                    [
+                        row["student_id"],
+                        row["name"],
+                        row.get("department_name", ""),
+                    ]
                     for row in data["pending_students"]
                 ],
-                [55 * mm, 105 * mm],
+                [40 * mm, 55 * mm, 65 * mm],
             )
         )
     else:
@@ -231,10 +239,51 @@ def build_completion_report(
     return buffer.getvalue(), "application/pdf", filename
 
 
+def _completion_csv(
+    data: dict[str, Any], faculty_name: str, period_text: str
+) -> bytes:
+    """CSV twin of the pending-student PDF.
+
+    Only pending students are listed. Submitted identities, ratings and comments
+    are never included.
+    """
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["FacultyInsight - Student Feedback Completion Report"])
+    writer.writerow(["Faculty", faculty_name])
+    writer.writerow(["Subject", f"{data['subject_code']} - {data['subject_name']}"])
+    writer.writerow(["Academic year", data["academic_year"]])
+    writer.writerow(["Semester", data["semester_number"]])
+    writer.writerow(["Feedback period", period_text])
+    writer.writerow(["Generated", datetime.now().strftime("%d %b %Y, %H:%M")])
+    writer.writerow(["Eligible students", data["eligible_count"]])
+    writer.writerow(["Submitted", data["submitted_count"]])
+    writer.writerow(["Pending", data["pending_count"]])
+    writer.writerow(["Completion %", f"{data['completion_percentage']:.1f}"])
+    writer.writerow([])
+    writer.writerow(["Students Who Have Not Submitted Feedback"])
+    writer.writerow(["S.No", "USN", "Student name", "Department", "Semester", "Subject"])
+    for index, row in enumerate(data["pending_students"], start=1):
+        writer.writerow(
+            [
+                index,
+                row["student_id"],
+                row["name"],
+                row.get("department_name", ""),
+                data["semester_number"],
+                data["subject_code"],
+            ]
+        )
+    writer.writerow([])
+    writer.writerow(["Privacy", data["privacy_notice"]])
+    writer.writerow(["Methodology", data["methodology"]])
+    return output.getvalue().encode("utf-8")
+
+
 def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["FacultyInsight AI - Faculty Performance Report"])
+    writer.writerow(["FacultyInsight - Faculty Performance Report"])
     writer.writerow(["Faculty", faculty.get("name", "")])
     writer.writerow(["Facility ID", faculty.get("faculty_id", "")])
     writer.writerow(["Filters", _filter_text(data["filters"])])
@@ -288,7 +337,7 @@ def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
 def _admin_csv(data: dict[str, Any], filters: dict[str, Any]) -> bytes:
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["FacultyInsight AI - Department Analytics Report"])
+    writer.writerow(["FacultyInsight - Department Analytics Report"])
     writer.writerow(["Filters", _filter_text(filters)])
     writer.writerow(["Privacy", "Aggregated data only. Student identities are excluded."])
     writer.writerow([])
@@ -340,7 +389,7 @@ def _footer(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(colors.HexColor("#64748b"))
-    canvas.drawString(18 * mm, 12 * mm, "FacultyInsight AI - Turning Student Feedback into Better Teaching")
+    canvas.drawString(18 * mm, 12 * mm, "FacultyInsight - Turning Student Feedback into Better Teaching")
     canvas.drawRightString(192 * mm, 12 * mm, f"Page {doc.page}")
     canvas.restoreState()
 
@@ -372,7 +421,7 @@ def _faculty_pdf(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=20 * mm)
     story: list[Any] = [
-        Paragraph("FacultyInsight AI", styles["Title"]),
+        Paragraph("FacultyInsight", styles["Title"]),
         Paragraph("Faculty Performance Report", styles["Heading1"]),
         Paragraph(_safe(f"Faculty: {faculty.get('name', '')}"), styles["Normal"]),
         Paragraph(_safe(f"Filters: {_filter_text(data['filters'])}"), styles["SmallMuted"]),
@@ -429,7 +478,7 @@ def _admin_pdf(data: dict[str, Any], filters: dict[str, Any]) -> bytes:
     doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=20 * mm)
     counts = data["counts"]
     story: list[Any] = [
-        Paragraph("FacultyInsight AI", styles["Title"]),
+        Paragraph("FacultyInsight", styles["Title"]),
         Paragraph("Department Analytics Report", styles["Heading1"]),
         Paragraph(_safe(f"Filters: {_filter_text(filters)}"), styles["SmallMuted"]),
         Paragraph("Aggregated data only. Student identities are excluded.", styles["SmallMuted"]),

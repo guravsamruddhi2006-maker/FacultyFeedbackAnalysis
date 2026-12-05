@@ -1,6 +1,6 @@
 # 21 — Glossary
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 Terms used across the codebase and this documentation.
 

@@ -1,4 +1,4 @@
-"""FacultyInsight AI — sentiment model training entry point.
+"""FacultyInsight — sentiment model training entry point.
 
 Trains a TF-IDF + scikit-learn classifier on a real labelled CSV dataset and
 persists the model plus an evaluation metadata document.
@@ -99,7 +99,7 @@ def train(frame: pd.DataFrame, test_size: float = 0.25, seed: int = 42) -> dict[
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train the FacultyInsight AI sentiment model.")
+    parser = argparse.ArgumentParser(description="Train the FacultyInsight sentiment model.")
     parser.add_argument("--data", default="ml/data/sentiment_labeled.csv", help="Path to the labelled CSV (columns: text,label)")
     parser.add_argument("--model-out", default="ml/models/sentiment_model.joblib")
     parser.add_argument("--metadata-out", default="ml/models/sentiment_model_metadata.json")

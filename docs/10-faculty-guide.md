@@ -1,6 +1,6 @@
 # 10 — Faculty Guide
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This guide covers faculty registration, subject selection, analytics, comments and reports.
 

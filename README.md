@@ -1,8 +1,8 @@
-# FacultyInsight AI
+# FacultyInsight
 
 **AI-assisted faculty feedback management and teaching-performance analysis for a CSE department.**
 
-FacultyInsight AI is a full-stack web application that collects **anonymous student feedback**, enforces a complete feedback lifecycle, and turns real rating data into **transparent, explainable analytics** for faculty and administrators.
+FacultyInsight is a full-stack web application that collects **anonymous student feedback**, enforces a complete feedback lifecycle, and turns real rating data into **transparent, explainable analytics** for faculty and administrators.
 
 It is a working system — PostgreSQL schema, FastAPI backend, React frontend, automated tests, CSV/PDF reports, audit logging and a production deployment — not a mock-up.
 
@@ -48,7 +48,7 @@ Collecting teaching feedback in a college department is usually manual. Paper fo
 - A subject, the faculty who teaches it and the feedback for that exact offering are not linked.
 - "Insights" are impressions rather than numbers and quoted themes.
 
-FacultyInsight AI addresses each problem with a structured data model, server-enforced rules, role-based access and explainable analytics.
+FacultyInsight addresses each problem with a structured data model, server-enforced rules, role-based access and explainable analytics.
 
 ## Objectives
 

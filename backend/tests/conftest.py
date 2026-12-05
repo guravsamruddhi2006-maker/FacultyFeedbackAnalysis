@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for the FacultyInsight AI backend.
+"""Shared pytest fixtures for the FacultyInsight backend.
 
 Tests run against a dedicated PostgreSQL database (``faculty_feedback_test`` by
 default) so they can truncate and reseed freely without touching development or

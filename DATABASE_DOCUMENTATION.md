@@ -1,4 +1,4 @@
-# FacultyInsight AI — Database Documentation
+# FacultyInsight — Database Documentation
 
 Database name: **`faculty_feedback`** (PostgreSQL 18)
 

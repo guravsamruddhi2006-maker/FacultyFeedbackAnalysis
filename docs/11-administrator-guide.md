@@ -1,6 +1,6 @@
 # 11 — Administrator Guide
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This guide covers first-run setup and day-to-day administration.
 

@@ -1,6 +1,6 @@
 # 16 — Installation on Windows
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 A complete, beginner-friendly setup for Windows 10/11 using PowerShell. Commands assume the repository is at `E:\samruddhi\faculty-feedback-system`; replace that path with yours.
 

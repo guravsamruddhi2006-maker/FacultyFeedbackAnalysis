@@ -1,4 +1,4 @@
-# FacultyInsight AI — Security and Privacy
+# FacultyInsight — Security and Privacy
 
 ## 1. Password handling
 

@@ -1,6 +1,6 @@
 # 17 — Deployment
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 The production deployment is **Vercel** (frontend + Python serverless function) with **Neon PostgreSQL 18**. Docker Compose is the alternative for a self-hosted server.
 

@@ -1,4 +1,4 @@
--- FacultyInsight AI - base master data
+-- FacultyInsight - base master data
 -- Master data is inserted once and reused across academic years.
 BEGIN;
 

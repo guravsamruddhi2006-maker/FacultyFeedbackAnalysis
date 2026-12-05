@@ -1,6 +1,6 @@
 # 07 — API Reference
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 All application endpoints are served under the base path **`/api`**. Authentication uses a Bearer JWT:
 
@@ -378,12 +378,12 @@ Exact scores depend on the lexicon. The engine is deterministic and explainable.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/faculty/me` | Faculty | Own report (`format=csv` or `pdf`) |
-| `GET` | `/faculty/me/completion` | Faculty | Pending-student PDF for one owned subject and period |
+| `GET` | `/faculty/me/completion` | Faculty | Pending-student PDF or CSV for one owned subject and period |
 | `GET` | `/admin` | Admin | Department report (`format=csv` or `pdf`) |
 
 Both performance reports return a file download with `Content-Disposition`. Filters: `academic_year`, `semester_number`, `subject_code`; the admin report also accepts `faculty_id`.
 
-The completion report accepts only `format=pdf` plus the three scope parameters. It returns `409` when no verified roster exists and `404` when the faculty member does not teach the scope. Its pending table contains USN and name only; it never contains ratings, comments or internal feedback identifiers.
+The completion report accepts `format=pdf` or `format=csv` plus the three scope parameters. It returns `409` when no verified roster exists and `404` when the faculty member does not teach the scope. Its pending table contains USN, student name and department; the CSV also includes serial number, semester and subject. It never contains ratings, comments or internal feedback identifiers.
 
 ## 7.11 Error shapes
 

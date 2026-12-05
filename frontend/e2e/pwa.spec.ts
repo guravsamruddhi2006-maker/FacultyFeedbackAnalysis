@@ -8,6 +8,8 @@ test.describe("PWA and responsive shell", () => {
     expect(manifestHref).toBe("/manifest.webmanifest");
 
     const manifest = await (await request.get("/manifest.webmanifest")).json();
+    expect(manifest.name).toBe("FacultyInsight");
+    expect(manifest.short_name).toBe("FacultyInsight");
     expect(manifest.display).toBe("standalone");
     expect(manifest.icons.length).toBeGreaterThan(0);
 

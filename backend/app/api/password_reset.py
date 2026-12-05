@@ -62,16 +62,16 @@ def send_password_reset_email(
     real provider. The token appears only in the email body.
     """
     minutes = settings.password_reset_token_minutes
-    subject = "Reset your FacultyInsight AI password"
+    subject = "Reset your FacultyInsight password"
     text = (
-        "A password reset was requested for your FacultyInsight AI account.\n\n"
+        "A password reset was requested for your FacultyInsight account.\n\n"
         f"Open this link to choose a new password:\n{reset_link}\n\n"
         f"The link expires in {minutes} minutes and can be used once. "
         "If you did not request this, you can ignore this email; your password "
         "has not changed.\n"
     )
     html = (
-        "<p>A password reset was requested for your FacultyInsight AI account.</p>"
+        "<p>A password reset was requested for your FacultyInsight account.</p>"
         f'<p><a href="{reset_link}">Choose a new password</a></p>'
         f"<p>The link expires in {minutes} minutes and can be used once. "
         "If you did not request this, you can ignore this email; your password "

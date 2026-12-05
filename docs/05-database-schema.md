@@ -1,6 +1,6 @@
 # 05 — Database Schema
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 The canonical schema is `database/schema.sql`. It creates **16 core tables** plus one runtime bookkeeping table (`schema_migrations`). It is safe to run against an empty database.
 

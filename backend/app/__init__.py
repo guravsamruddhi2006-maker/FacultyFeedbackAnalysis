@@ -1,3 +1,3 @@
-"""FacultyInsight AI backend package."""
+"""FacultyInsight backend package."""
 
 __version__ = "1.0.0"

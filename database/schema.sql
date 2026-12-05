@@ -1,4 +1,4 @@
--- FacultyInsight AI - canonical PostgreSQL 18 schema
+-- FacultyInsight - canonical PostgreSQL 18 schema
 -- Safe to use as a Docker init script against an empty database.
 BEGIN;
 

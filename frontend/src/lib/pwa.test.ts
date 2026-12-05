@@ -13,7 +13,8 @@ describe("PWA assets", () => {
   it("publishes an installable manifest with matching icons and standalone display", () => {
     const manifest = JSON.parse(manifestRaw);
 
-    expect(manifest.name).toBe("FacultyInsight AI");
+    expect(manifest.name).toBe("FacultyInsight");
+    expect(manifest.short_name).toBe("FacultyInsight");
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");
     expect(manifest.display).toBe("standalone");
@@ -43,7 +44,7 @@ describe("PWA assets", () => {
   });
 
   it("ships a branded offline fallback that never queues feedback", () => {
-    expect(offlineRaw).toContain("FacultyInsight AI");
+    expect(offlineRaw).toContain("FacultyInsight");
     expect(offlineRaw).toContain("You are offline");
     expect(offlineRaw.toLowerCase()).toContain("never queued");
     expect(offlineRaw).toContain("Try again");
@@ -53,5 +54,6 @@ describe("PWA assets", () => {
     expect(indexHtml).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(indexHtml).toContain('rel="apple-touch-icon"');
     expect(indexHtml).toContain('name="theme-color" content="#0b1f3a"');
+    expect(indexHtml).toContain("<title>FacultyInsight</title>");
   });
 });

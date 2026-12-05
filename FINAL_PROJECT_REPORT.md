@@ -1,6 +1,6 @@
-# FacultyInsight AI — Final Project Report
+# FacultyInsight — Final Project Report
 
-**Project:** FacultyInsight AI – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
+**Project:** FacultyInsight – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
 **Repository:** `E:\samruddhi\faculty-feedback-system`
 **Report date:** 2026-11-16
 

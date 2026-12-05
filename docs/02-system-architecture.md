@@ -1,10 +1,10 @@
 # 02 — System Architecture
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 ## 2.1 Architecture at a glance
 
-![FacultyInsight AI production architecture](./images/architecture-diagram.png)
+![FacultyInsight production architecture](./images/architecture-diagram.png)
 
 *Figure 1 — Production architecture. The same FastAPI process serves the JSON API and, when `frontend/dist` exists, the built React app.*
 

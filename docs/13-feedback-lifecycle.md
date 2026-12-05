@@ -1,6 +1,6 @@
 # 13 — Feedback Lifecycle
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page follows a single feedback submission from the student's first click to the faculty dashboard.
 

@@ -1,6 +1,6 @@
 # 20 — Known Limitations
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 Honest scope boundaries. These are deliberate trade-offs or known gaps, not hidden defects.
 

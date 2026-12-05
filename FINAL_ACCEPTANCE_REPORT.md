@@ -1,6 +1,6 @@
-# FacultyInsight AI — Final Acceptance Report
+# FacultyInsight — Final Acceptance Report
 
-**Project:** FacultyInsight AI – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
+**Project:** FacultyInsight – AI-Powered Faculty Feedback Management and Teaching Performance Analysis System
 **Report date:** 2026-11-17
 **Repository:** `E:\samruddhi\faculty-feedback-system`
 
@@ -49,7 +49,7 @@ modified. No destructive migrations were run.
 
 ## 3. What failed
 
-1. **Playwright landing test (first run):** failed because the test asserted a heading named `/FacultyInsight AI/i`,
+1. **Playwright landing test (first run):** failed because the test asserted a heading named `/FacultyInsight/i`,
    but the landing page `h1` is actually "Turning student feedback into better teaching." — a test bug, not an app bug.
    → Fixed the locator; re-run passed.
 2. **Vitest picked up Playwright e2e specs:** after adding `frontend/e2e/*.spec.ts`, `npx vitest run` collected the

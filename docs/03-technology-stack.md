@@ -1,6 +1,6 @@
 # 03 — Technology Stack
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 All versions below are pinned in `backend/requirements.txt` and `frontend/package.json` unless marked with a caret range. Use these exact versions when reproducing the environment.
 

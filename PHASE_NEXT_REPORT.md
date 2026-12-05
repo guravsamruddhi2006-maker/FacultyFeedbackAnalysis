@@ -1,4 +1,4 @@
-# Phase Next Report — FacultyInsight AI
+# Phase Next Report — FacultyInsight
 
 **Date:** 2026-11-18 (final runs in this phase)
 **Phase context:** Follow-up to Phase 18 (Deep Workflow E2E). Task: complete remaining functional workflows for the local demo — admin features, faculty features, student features, AI/ML validation, security verification, testing, and documentation.

@@ -1,6 +1,6 @@
 # 22 — Future Enhancements
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 A realistic roadmap. Items are grouped by value and effort, and each notes what it would touch.
 

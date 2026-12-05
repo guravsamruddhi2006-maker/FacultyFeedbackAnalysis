@@ -1,6 +1,6 @@
 # 18 — Testing
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 This page documents the test suites, how to run them, and the results of the last local run.
 

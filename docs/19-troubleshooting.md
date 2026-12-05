@@ -1,6 +1,6 @@
 # 19 — Troubleshooting
 
-> **FacultyInsight AI** · Documentation set · [Back to index](../README.md#documentation-index)
+> **FacultyInsight** · Documentation set · [Back to index](../README.md#documentation-index)
 
 Symptom → cause → fix. Start with the health checks.
 

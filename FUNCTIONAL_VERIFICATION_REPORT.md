@@ -1,4 +1,4 @@
-# Functional Verification Report — FacultyInsight AI
+# Functional Verification Report — FacultyInsight
 
 Date: 2026-11-21
 Production URL: https://faculty-feedback-system-blush.vercel.app
@@ -22,12 +22,12 @@ spacing, routes and responsive behaviour were preserved.
 | "Turning student feedback into better teaching." | Auth split-screen panel, page metadata, backend root metadata |
 | "Anonymous, validated feedback with strict faculty isolation..." | Auth split-screen panel |
 | Promotional bullets about anonymity, faculty isolation and explainable sentiment | Auth split-screen panel |
-| "FacultyInsight AI · Academic feedback platform" | Auth page footer |
+| "FacultyInsight · Academic feedback platform" | Auth page footer |
 | "Better teaching, together" | Brand sub-label |
 | Marketing landing page and About page | `frontend/src/pages/Public.tsx` deleted; `/` redirects to `/login` (or the role dashboard when signed in); `/about` returns the 404 page |
 
 The authentication pages are now a single clean sign-in / registration card
-with the existing FacultyInsight AI logo and the Student, Faculty and
+with the existing FacultyInsight logo and the Student, Faculty and
 Administrator tabs. No promotional text replaced the removed content.
 
 ## 3. Defects fixed in this pass
