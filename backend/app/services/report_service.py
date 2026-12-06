@@ -33,6 +33,28 @@ def _filter_text(filters: dict[str, Any]) -> str:
     return "; ".join(parts) if parts else "All available data"
 
 
+_SENTIMENT_DISPLAY_LABELS = {
+    "positive": "Positive",
+    "neutral": "Neutral",
+    "negative": "Needs Improvement",
+    "positive_pct": "Positive %",
+    "neutral_pct": "Neutral %",
+    "negative_pct": "Needs Improvement %",
+    "total": "Total",
+    "method": "Method",
+    "limitations": "Limitations",
+}
+
+
+def _sentiment_display_label(value: str) -> str:
+    """Return the user-facing label for an internal sentiment value.
+
+    The analytics pipeline keeps using ``positive``/``neutral``/``negative``;
+    this mapping only changes what appears in exported reports.
+    """
+    return _SENTIMENT_DISPLAY_LABELS.get(value, value.replace("_", " ").title())
+
+
 def build_faculty_report(
     conn,
     faculty_id: int,
@@ -325,7 +347,7 @@ def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
             row["subject_code"],
             row["academic_year"],
             row["comment"],
-            row["sentiment"]["label"],
+            _sentiment_display_label(row["sentiment"]["label"]),
             row["sentiment"]["confidence"],
         ])
     writer.writerow([])
@@ -369,10 +391,10 @@ def _admin_csv(data: dict[str, Any], filters: dict[str, Any]) -> bytes:
     writer.writerow([])
     writer.writerow(["Sentiment summary"])
     for key, value in data["sentiment"]["summary"].items():
-        writer.writerow([key, value])
+        writer.writerow([_sentiment_display_label(key), value])
     writer.writerow([])
     writer.writerow(["Topics"])
-    writer.writerow(["Topic", "Mentions", "Positive", "Neutral", "Negative"])
+    writer.writerow(["Topic", "Mentions", "Positive", "Neutral", "Needs Improvement"])
     for row in data["sentiment"]["topics"]:
         writer.writerow([row["topic"], row["mentions"], row["positive"], row["neutral"], row["negative"]])
     return output.getvalue().encode("utf-8")
@@ -463,7 +485,7 @@ def _faculty_pdf(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     story.append(Paragraph("Anonymous student comments", styles["SectionTitle"]))
     story.append(Paragraph("Sentiment is produced by an explainable baseline unless a validated trained model is installed. Confidence is heuristic.", styles["SmallMuted"]))
     for row in data["comments"][:40]:
-        story.append(Paragraph(_safe(f"<b>{row['subject_code']} ({row['academic_year']}) - {row['sentiment']['label']}</b>"), styles["SmallMuted"]))
+        story.append(Paragraph(_safe(f"<b>{row['subject_code']} ({row['academic_year']}) - {_sentiment_display_label(row['sentiment']['label'])}</b>"), styles["SmallMuted"]))
         story.append(Paragraph(_safe(row["comment"]), styles["Normal"]))
         story.append(Spacer(1, 5))
     story.append(Paragraph("NLP limitations", styles["SectionTitle"]))
@@ -502,7 +524,7 @@ def _admin_pdf(data: dict[str, Any], filters: dict[str, Any]) -> bytes:
         story.append(Paragraph("No improvement area reached the reporting threshold.", styles["SmallMuted"]))
     story.append(Paragraph("Sentiment overview", styles["SectionTitle"]))
     summary = data["sentiment"]["summary"]
-    story.append(_table([["Positive", "Neutral", "Negative", "Method"], [summary["positive"], summary["neutral"], summary["negative"], summary["method"]]], [35, 35, 35, 55]))
+    story.append(_table([["Positive", "Neutral", "Needs Improvement", "Method"], [summary["positive"], summary["neutral"], summary["negative"], summary["method"]]], [30, 30, 45, 55]))
     story.append(Paragraph(_safe(summary["limitations"]), styles["SmallMuted"]))
     doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
     return buffer.getvalue()
