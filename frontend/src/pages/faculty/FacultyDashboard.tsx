@@ -31,6 +31,7 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { ApiError, downloadReport } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
+import { sentimentDisplayLabel } from "@/lib/sentiment";
 import type { Analytics, CommentRow } from "@/lib/types";
 
 interface ComparisonResponse {
@@ -94,7 +95,7 @@ function CommentList({ comments }: { comments: CommentRow[] }) {
                     : "default"
               }
             >
-              {comment.sentiment.label}
+              {sentimentDisplayLabel(comment.sentiment.label)}
             </Badge>
           </div>
           <p className="text-sm leading-relaxed text-slate-700">{comment.comment}</p>
@@ -447,7 +448,7 @@ export function FacultyDashboard() {
                   </p>
                 </div>
                 <div className="rounded-lg bg-amber-50 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-amber-700">Negative</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-amber-700">Needs Improvement</p>
                   <p className="mt-1 text-xl font-semibold text-amber-900">
                     {data.sentiment.summary.negative}{" "}
                     <span className="text-sm font-normal">({data.sentiment.summary.negative_pct}%)</span>
@@ -465,7 +466,7 @@ export function FacultyDashboard() {
                       <span className="font-medium text-slate-800">{topic.topic}</span>
                       <span className="text-xs text-slate-500">
                         {topic.mentions} mentions · {topic.positive} positive · {topic.neutral} neutral ·{" "}
-                        {topic.negative} negative
+                        {topic.negative} needs improvement
                       </span>
                     </div>
                   ))}
@@ -548,7 +549,7 @@ export function FacultyCommentsPage() {
             <option value="">All sentiment</option>
             <option value="positive">Positive</option>
             <option value="neutral">Neutral</option>
-            <option value="negative">Negative</option>
+            <option value="negative">Needs Improvement</option>
           </Select>
         </CardContent>
       </Card>
@@ -566,7 +567,7 @@ export function FacultyCommentsPage() {
                       <Td className="min-w-[320px] whitespace-normal">{item.comment}</Td>
                       <Td>{item.subject_code} · {item.subject_name}</Td>
                       <Td>{item.academic_year} · Sem {item.semester_number}</Td>
-                      <Td><Badge variant={item.sentiment.label === "positive" ? "success" : item.sentiment.label === "negative" ? "warning" : "default"}>{item.sentiment.label}</Badge></Td>
+                      <Td><Badge variant={item.sentiment.label === "positive" ? "success" : item.sentiment.label === "negative" ? "warning" : "default"}>{sentimentDisplayLabel(item.sentiment.label)}</Badge></Td>
                     </tr>
                   ))}</tbody>
                 </Table>
