@@ -30,7 +30,11 @@ interface SelectionForm {
   subject_code: string;
   academic_year: string;
   semester_number: string;
+  section: string;
 }
+
+const sectionLabel = (section: string | null | undefined) =>
+  section ? `Section ${section}` : "Section not assigned";
 
 function subjectSemester(subjects: Subject[], code: string): string {
   const subject = subjects.find((item) => item.subject_code === code);
@@ -56,6 +60,7 @@ export function FacultySubjectsPage() {
     subject_code: "",
     academic_year: "",
     semester_number: "",
+    section: "",
   });
   const [saving, setSaving] = useState(false);
   const [requestForm, setRequestForm] = useState({
@@ -69,6 +74,7 @@ export function FacultySubjectsPage() {
     subject_code: "",
     academic_year: "",
     semester_number: "",
+    section: "",
   });
   const [editSaving, setEditSaving] = useState(false);
 
@@ -94,6 +100,10 @@ export function FacultySubjectsPage() {
       notify("Choose a subject, academic year and semester.", "error");
       return;
     }
+    if (!form.section) {
+      notify("Choose the section you teach (A or B).", "error");
+      return;
+    }
     setSaving(true);
     try {
       const result = await api<{ message: string }>("/faculty/me/selections", {
@@ -102,10 +112,11 @@ export function FacultySubjectsPage() {
           subject_code: form.subject_code,
           academic_year: form.academic_year,
           semester_number: Number(form.semester_number),
+          section: form.section,
         },
       });
       notify(result.message, "success");
-      setForm((current) => ({ ...current, subject_code: "", semester_number: "" }));
+      setForm((current) => ({ ...current, subject_code: "", semester_number: "", section: "" }));
       selections.reload();
     } catch (error) {
       notify(error instanceof ApiError ? error.message : "The subject could not be selected.", "error");
@@ -120,12 +131,17 @@ export function FacultySubjectsPage() {
       subject_code: selection.subject_code,
       academic_year: selection.academic_year,
       semester_number: String(selection.semester_number),
+      section: selection.section ?? "",
     });
   };
 
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editing) return;
+    if (!editForm.section) {
+      notify("Choose the section you teach (A or B).", "error");
+      return;
+    }
     setEditSaving(true);
     try {
       await api(`/faculty/me/selections/${editing.selection_id}`, {
@@ -134,6 +150,7 @@ export function FacultySubjectsPage() {
           subject_code: editForm.subject_code,
           academic_year: editForm.academic_year,
           semester_number: Number(editForm.semester_number),
+          section: editForm.section,
         },
       });
       notify("Subject selection updated.", "success");
@@ -149,7 +166,7 @@ export function FacultySubjectsPage() {
   const removeSelection = async (selection: FacultySelection) => {
     if (
       !window.confirm(
-        `Remove ${selection.subject_code} for ${selection.academic_year}, semester ${selection.semester_number}? Existing feedback is preserved.`,
+        `Remove ${selection.subject_code} (${sectionLabel(selection.section)}) for ${selection.academic_year}, semester ${selection.semester_number}? Existing feedback is preserved.`,
       )
     ) {
       return;
@@ -269,6 +286,22 @@ export function FacultySubjectsPage() {
                   </Select>
                 </Field>
               </div>
+              <Field
+                label="Section"
+                htmlFor="selection-section"
+                hint="A section belongs to each faculty-subject assignment. Select the class you teach."
+              >
+                <Select
+                  id="selection-section"
+                  value={form.section}
+                  required
+                  onChange={(event) => setForm({ ...form, section: event.target.value })}
+                >
+                  <option value="">Select section</option>
+                  <option value="A">Section A</option>
+                  <option value="B">Section B</option>
+                </Select>
+              </Field>
               <p className="text-xs text-slate-500">
                 The semester is set from the catalog subject. A selection is stored for your account only.
               </p>
@@ -349,6 +382,7 @@ export function FacultySubjectsPage() {
                   <Th>Subject</Th>
                   <Th>Academic year</Th>
                   <Th>Semester</Th>
+                  <Th>Section</Th>
                   <Th>Feedback</Th>
                   <Th className="text-right">Actions</Th>
                 </tr>
@@ -362,6 +396,11 @@ export function FacultySubjectsPage() {
                     </Td>
                     <Td>{selection.academic_year}</Td>
                     <Td>{selection.semester_number}</Td>
+                    <Td>
+                      <Badge variant={selection.section ? "info" : "warning"}>
+                        {sectionLabel(selection.section)}
+                      </Badge>
+                    </Td>
                     <Td>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={selection.period_open ? "success" : "outline"}>
@@ -495,6 +534,18 @@ export function FacultySubjectsPage() {
                     Semester {semester}
                   </option>
                 ))}
+              </Select>
+            </Field>
+            <Field label="Section" htmlFor="edit-selection-section">
+              <Select
+                id="edit-selection-section"
+                value={editForm.section}
+                required
+                onChange={(event) => setEditForm({ ...editForm, section: event.target.value })}
+              >
+                <option value="">Select section</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
               </Select>
             </Field>
           </div>

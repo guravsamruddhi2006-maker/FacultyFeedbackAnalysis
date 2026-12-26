@@ -3,6 +3,7 @@ export interface ReminderMessageInput {
   subjectName: string;
   academicYear: string;
   semesterNumber: number;
+  section?: string | null;
   eligibleCount: number;
   submittedCount: number;
   pendingCount: number;
@@ -24,10 +25,12 @@ export function buildReminderMessage(input: ReminderMessageInput): string {
       ? `${input.pendingCount} student${input.pendingCount === 1 ? "" : "s"} still pending.`
       : "All enrolled students have submitted.";
 
+  const section = input.section ? `, Section ${input.section}` : "";
+
   return [
     "Hello,",
     "",
-    `This is a reminder about anonymous faculty feedback for ${input.subjectCode} — ${input.subjectName} (${input.academicYear}, Semester ${input.semesterNumber}).`,
+    `This is a reminder about anonymous faculty feedback for ${input.subjectCode} — ${input.subjectName} (${input.academicYear}, Semester ${input.semesterNumber}${section}).`,
     "",
     `Progress: ${progress}`,
     remaining,
@@ -60,9 +63,10 @@ export interface PendingListInput extends ReminderMessageInput {
  * or shared, and it still contains no ratings or comments.
  */
 export function buildPendingListMessage(input: PendingListInput): string {
+  const section = input.section ? `, Section ${input.section}` : "";
   const lines = [
     "Students Who Have Not Submitted Feedback",
-    `${input.subjectCode} — ${input.subjectName} (${input.academicYear}, Semester ${input.semesterNumber})`,
+    `${input.subjectCode} — ${input.subjectName} (${input.academicYear}, Semester ${input.semesterNumber}${section})`,
     "",
     `Pending: ${input.pendingCount} of ${input.eligibleCount} enrolled students.`,
     "This list contains student names and USNs. Review it before sharing.",

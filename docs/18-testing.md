@@ -15,11 +15,26 @@ This page documents the test suites, how to run them, and the results of the las
 | `test_admin_recovery.py` | Operator recovery CLI |
 | `test_analytics.py` | Analytics endpoints |
 | `test_analytics_engine.py` | Aggregation and insight logic |
+| `test_audit_cleanup.py` | Monthly audit-log retention job |
+| `test_branding.py` | Branding configuration |
+| `test_completion.py` | Completion tracker, roster authorization, anonymous completed history across student and faculty deletion, and fail-loud ownership checks |
+| `test_data_lifecycle.py` | Graduation/departure, same-admin export ownership, 30-minute export expiry, permanent student/faculty deletion, historical labels, rollback, FK integrity, analytics preservation, legacy guards, open-period blockers and audit scrubbing |
 | `test_faculty_isolation.py` | Faculty can only see their own data |
 | `test_faculty_selections.py` | Selection and request rules |
+| `test_former_faculty_analytics.py` | Former-faculty analytics filter/detail, stored reports and CSV/PDF labels without deleted identity |
+| `test_legacy_cleanup.py` | Legacy Phase 1 preview, export leakage/recovery verification, explicit export/confirmation/acknowledgement cleanup, open-period blockers and preservation |
+| `test_migrations.py` | Fresh vs upgraded schema parity, migration numbering/tracking through 014, idempotency, fail-loud invalid legacy rows and legacy USN preservation/case-insensitive uniqueness |
+| `test_docs_exposure.py` | `/docs`, `/redoc` and `/openapi.json` disabled outside development and fail-closed Vercel environment detection |
+| `test_usn_validation.py` | Empty/malformed USN rejection, normalization, duplicate/case-variant conflicts, unknown USNs, legacy row preservation and password-reset/admin/enrollment validation |
+| `test_auth_security.py` | One-time admin setup, unauthenticated rejection, role restrictions and response/log secret-leak checks |
 | `test_ml_insights.py` | Sentiment, topics, insights |
+| `test_password_reset.py` | Password recovery flow |
+| `test_pending_students.py` | Section-aware pending-student lists |
+| `test_performance_reports.py` | Semester performance report lifecycle |
 | `test_rate_limit.py` | Login limiter |
 | `test_reports.py` | CSV/PDF generation |
+| `test_sections.py` | Registration, dashboards, roster and reporting by section |
+| `test_sentiment_labels.py` | Sentiment label mapping |
 | `test_student_feedback.py` | Submission, validation, editing |
 
 `conftest.py` creates the schema once per session from `database/schema.sql` and truncates/reseeds between tests.
@@ -31,12 +46,31 @@ This page documents the test suites, how to run them, and the results of the las
 | `pages/AuthPages.test.tsx` | Login/registration forms |
 | `components/PasswordInput.test.tsx` | Password visibility toggle |
 | `components/ProtectedRoute.test.tsx` | Role-based route guard |
+| `pages/admin/AdminDataLifecycle.test.tsx` | Permanent deletion tabs, counts, export gating and metadata verification, typed confirmation, historical label, result and cleanup history, legacy preview/cleanup confirmations |
+| `pages/admin/AdminDashboard.test.tsx` | Live/former faculty filter, historical detail panel and report export forwarding |
+| `pages/faculty/FacultyPerformanceReports.test.tsx` | Former-faculty labels and verbatim-comment wording |
+| `pages/faculty/FacultyCompletion.test.tsx` | Completion tracker and pending-student privacy |
+| `pages/faculty/FacultySentimentLabels.test.tsx` | Sentiment label rendering |
+| `pages/faculty/PendingStudentFeedback.test.tsx` | Pending-student view |
+| `pages/admin/AdminFacultyAssignments.test.tsx` | Faculty assignment section rules |
+| `pages/student/FeedbackForm.test.tsx` | Feedback form validation |
+| `pages/PasswordResetPages.test.tsx` | Password recovery flow and USN validation |
+| `pages/admin/AdminStudentValidation.test.tsx` | Admin student create and roster USN validation, normalization and duplicate errors |
+| `lib/*.test.ts` | PWA, sentiment and WhatsApp helpers |
 
-Vitest runs in a `jsdom` environment with `@testing-library/react`.
+Vitest runs in a `jsdom` environment with `@testing-library/react`. The current suite has 18 test files and 89 tests.
 
 ### End-to-end (optional)
 
-`frontend/playwright.config.ts` exists for Playwright. E2E tests are not part of the default suite and require a running stack.
+`frontend/playwright.config.ts` exists for Playwright. E2E tests are not part of the default suite. The config starts only the Vite dev server; it does not start the backend or provision a database.
+
+Current lifecycle browser-E2E gaps:
+
+- No repository E2E seed creates the fixture accounts and per-test rows used by `frontend/e2e/deep/**`. `conftest.py` seeds only inside pytest by dropping/truncating the test schema, and `seed_demo.py` uses different demo credentials.
+- The checked-in deep specs depend on extra local data that `conftest.py` does not create (for example a four-student CS501 roster and CS504), so they are not reproducible from the repository alone.
+- The lifecycle flows permanently delete student/faculty rows and mutate feedback, answers, `completion_history` and audit rows. They need a dedicated disposable database and `--workers=1`; `playwright.config.ts` currently enables `fullyParallel` and does not enforce worker count.
+- `backend/.env` can point at a remote database. Starting uvicorn without an explicit local `DATABASE_URL` is unsafe.
+- The frontend component tests cover the lifecycle UI with mocked API calls, but there is no browser-level proof of student preview/export, student deletion confirmation, faculty deletion plus former-faculty history, legacy cleanup export/confirmations, or former-faculty dashboard filtering/detail. Playwright was not run for the latest lifecycle-hardening change.
 
 ## 18.2 Backend tests
 
@@ -67,10 +101,10 @@ The test fixture also refuses to connect to a non-local host before it drops or 
 ### Last local result
 
 ```text
-86 passed
+294 passed
 ```
 
-Environment: local PostgreSQL, test database `faculty_feedback_test`. One deprecation warning from Starlette's `TestClient` about `httpx`; it does not affect results.
+Environment: local PostgreSQL 18, isolated test database `faculty_feedback_test`. One deprecation warning from Starlette's `TestClient` about `httpx`; it does not affect results.
 
 ## 18.3 Frontend tests
 
@@ -88,11 +122,11 @@ npm test -- --reporter=dot
 ### Last local result
 
 ```text
-Test Files  6 passed (6)
-Tests       21 passed (21)
+Test Files  18 passed (18)
+Tests       89 passed (89)
 ```
 
-The suite includes WhatsApp message privacy, PWA asset integrity and the faculty completion page. A React `act(...)` warning may still appear during auth-related tests; it is a warning, not a failure.
+The suite includes the administrator lifecycle cleanup UI (wording, counts, export gating, typed confirmation, historical faculty label, result and cleanup history, legacy preview/cleanup acknowledgements), the admin dashboard's live/former faculty filter and export forwarding, former-faculty report labels, auth screens and password-input components. Vitest's environment note about creating `jsdom` per test file is informational and not a failure.
 
 ## 18.4 Type check and production build
 
@@ -119,7 +153,7 @@ npm test -- --reporter=dot
 npm run build
 ```
 
-Expected: 86 backend tests pass, 21 frontend tests pass, build succeeds.
+Expected: 294 backend tests pass, 89 frontend tests pass, build succeeds.
 
 ## 18.6 What the tests cover
 
@@ -137,6 +171,8 @@ Expected: 86 backend tests pass, 21 frontend tests pass, build succeeds.
 | Sentiment and topics | Yes |
 | CSV/PDF reports | Yes |
 | Completion counts, roster authorization, privacy and pending PDF | Yes |
+| Section A/B registration, cross-section denial, section-scoped completion, pending lists and reports | Yes |
+| Legacy `NULL` sections never treated as Section A | Yes |
 | WhatsApp reminder content and encoding | Yes |
 | PWA manifest, icons, service worker and offline shell | Yes |
 | Responsive sign-in layout at 320–1920 px (Playwright) | Yes |

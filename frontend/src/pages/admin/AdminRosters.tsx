@@ -23,6 +23,7 @@ import {
 import { useToast } from "@/context/ToastContext";
 import { useApi } from "@/hooks/useApi";
 import { api, ApiError } from "@/lib/api";
+import { USN_FORMAT_MESSAGE, isValidUsn, normalizeUsn, validateUsn } from "@/lib/usn";
 import { formatDate } from "@/lib/utils";
 import type {
   EnrollmentBulkResult,
@@ -47,12 +48,15 @@ export function AdminRostersPage() {
   const [academicYear, setAcademicYear] = useState("");
   const [semesterNumber, setSemesterNumber] = useState("");
   const [subjectCode, setSubjectCode] = useState("");
+  const [section, setSection] = useState("");
   const [studentId, setStudentId] = useState("");
   const [bulkText, setBulkText] = useState("");
   const [saving, setSaving] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [bulkResult, setBulkResult] = useState<EnrollmentBulkResult | null>(null);
+  const [studentError, setStudentError] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   useEffect(() => {
     if (academicYear || !years.data?.length) return;
@@ -92,8 +96,9 @@ export function AdminRostersPage() {
       semester_number: semesterNumber,
       subject_code: subjectCode,
     });
+    if (section) params.set("section", section);
     return `/admin/enrollments?${params.toString()}`;
-  }, [academicYear, semesterNumber, subjectCode]);
+  }, [academicYear, semesterNumber, subjectCode, section]);
 
   const roster = useApi<EnrollmentListResponse>(rosterQuery);
   const data = roster.data;
@@ -107,8 +112,14 @@ export function AdminRostersPage() {
   };
 
   const addStudent = async () => {
-    const id = studentId.trim().toUpperCase();
-    if (!id || !academicYear || !semesterNumber || !subjectCode) return;
+    const validation = validateUsn(studentId);
+    if (!validation.ok) {
+      setStudentError(validation.message);
+      return;
+    }
+    setStudentError(null);
+    const id = normalizeUsn(validation.usn);
+    if (!academicYear || !semesterNumber || !subjectCode) return;
     setSaving(true);
     try {
       const result = await api<{ message: string; created: boolean }>("/admin/enrollments", {
@@ -118,6 +129,7 @@ export function AdminRostersPage() {
           subject_code: subjectCode,
           academic_year: academicYear,
           semester_number: Number(semesterNumber),
+          section: section || null,
         },
       });
       notify(result.message, result.created ? "success" : "info");
@@ -135,11 +147,17 @@ export function AdminRostersPage() {
       new Set(
         bulkText
           .split(/[\s,;]+/)
-          .map((value) => value.trim().toUpperCase())
+          .map((value) => normalizeUsn(value))
           .filter(Boolean),
       ),
     );
     if (!ids.length || !academicYear || !semesterNumber || !subjectCode) return;
+    const invalidIds = ids.filter((id) => !isValidUsn(id));
+    if (invalidIds.length) {
+      setBulkError(`Invalid USN format: ${invalidIds.join(", ")}. ${USN_FORMAT_MESSAGE}`);
+      return;
+    }
+    setBulkError(null);
     setBulkSaving(true);
     setBulkResult(null);
     try {
@@ -150,6 +168,7 @@ export function AdminRostersPage() {
           subject_code: subjectCode,
           academic_year: academicYear,
           semester_number: Number(semesterNumber),
+          section: section || null,
         },
       });
       setBulkResult(result);
@@ -213,10 +232,11 @@ export function AdminRostersPage() {
             <CardHeader>
               <CardTitle>Choose a class</CardTitle>
               <p className="text-sm text-slate-500">
-                A roster belongs to one subject in one academic year and semester.
+                A roster belongs to one subject in one academic year, semester and section. Leave the
+                section on “All sections” when adding students to use each student&apos;s verified section.
               </p>
             </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-3">
+            <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Select
                 aria-label="Academic year"
                 value={academicYear}
@@ -254,6 +274,15 @@ export function AdminRostersPage() {
                   <option value="">No subjects in this semester</option>
                 )}
               </Select>
+              <Select
+                aria-label="Section"
+                value={section}
+                onChange={(event) => setSection(event.target.value)}
+              >
+                <option value="">All sections</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
+              </Select>
             </CardContent>
           </Card>
 
@@ -266,11 +295,19 @@ export function AdminRostersPage() {
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Field label="Student USN" htmlFor="roster-usn" hint="Example: 4UB26CS001">
+                <Field
+                  label="Student USN"
+                  htmlFor="roster-usn"
+                  hint="Example: 4UB26CS001"
+                  error={studentError ?? undefined}
+                >
                   <Input
                     id="roster-usn"
                     value={studentId}
-                    onChange={(event) => setStudentId(event.target.value)}
+                    onChange={(event) => {
+                      setStudentId(event.target.value);
+                      if (studentError) setStudentError(null);
+                    }}
                     placeholder="Enter a USN"
                     autoComplete="off"
                   />
@@ -295,11 +332,18 @@ export function AdminRostersPage() {
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Field label="Student USNs" htmlFor="roster-bulk">
+                <Field
+                  label="Student USNs"
+                  htmlFor="roster-bulk"
+                  error={bulkError ?? undefined}
+                >
                   <Textarea
                     id="roster-bulk"
                     value={bulkText}
-                    onChange={(event) => setBulkText(event.target.value)}
+                    onChange={(event) => {
+                      setBulkText(event.target.value);
+                      if (bulkError) setBulkError(null);
+                    }}
                     placeholder={"4UB26CS001\n4UB26CS002\n4UB26CS003"}
                   />
                 </Field>
@@ -329,6 +373,9 @@ export function AdminRostersPage() {
               {bulkResult.inactive.length ? (
                 <p>Archived accounts: {bulkResult.inactive.join(", ")}</p>
               ) : null}
+              {bulkResult.section_mismatch.length ? (
+                <p>Section mismatch: {bulkResult.section_mismatch.join(", ")}</p>
+              ) : null}
             </Alert>
           ) : null}
 
@@ -339,7 +386,9 @@ export function AdminRostersPage() {
                   <CardTitle>Verified roster</CardTitle>
                   <p className="mt-1 text-sm text-slate-500">
                     {data
-                      ? `${data.scope.subject_code} — ${data.scope.subject_name} · ${data.scope.academic_year} · Semester ${data.scope.semester_number}`
+                      ? `${data.scope.subject_code} — ${data.scope.subject_name} · ${data.scope.academic_year} · Semester ${data.scope.semester_number} · ${
+                          data.scope.section ? `Section ${data.scope.section}` : "All sections"
+                        }`
                       : "Select a class to view its roster."}
                   </p>
                 </div>
@@ -358,6 +407,7 @@ export function AdminRostersPage() {
                     <tr>
                       <Th>USN</Th>
                       <Th>Student name</Th>
+                      <Th>Section</Th>
                       <Th>Department</Th>
                       <Th>Added</Th>
                       <Th>Account</Th>
@@ -369,6 +419,15 @@ export function AdminRostersPage() {
                       <tr key={item.enrollment_id}>
                         <Td className="font-medium text-slate-900">{item.student_id}</Td>
                         <Td>{item.name}</Td>
+                        <Td>
+                          {item.section ? (
+                            <Badge variant="info">Section {item.section}</Badge>
+                          ) : item.student_section ? (
+                            <Badge variant="warning">Student: {item.student_section}</Badge>
+                          ) : (
+                            <Badge variant="warning">Not assigned</Badge>
+                          )}
+                        </Td>
                         <Td>{item.department_name}</Td>
                         <Td>{formatDate(item.created_at)}</Td>
                         <Td>

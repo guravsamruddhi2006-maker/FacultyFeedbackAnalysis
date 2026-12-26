@@ -19,7 +19,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from psycopg import Connection
 
-from app.core.config import settings
+from app.core.config import is_https_public_url, settings
 from app.core.deps import (
     Principal,
     client_ip,
@@ -88,9 +88,14 @@ def _link_base(request: Request) -> str | None:
     """Trusted public base URL for the reset link.
 
     Only an explicitly configured base is used in production. A forged Host or
-    Origin header must never be able to point the emailed link at an attacker.
+    Origin header must never be able to point the emailed link at an attacker,
+    and a production link must be HTTPS on a non-local host.
     """
     if settings.password_reset_url_base:
+        if settings.app_env == "production" and not is_https_public_url(
+            settings.password_reset_url_base
+        ):
+            return None
         return settings.password_reset_url_base
     if settings.app_env != "production":
         origin = request.headers.get("origin")

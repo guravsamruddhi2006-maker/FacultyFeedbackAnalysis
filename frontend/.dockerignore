@@ -1,8 +1,20 @@
 node_modules
 dist
 build
+# Environment secrets (keep safe templates)
 .env
+.env.*
 **/.env
+**/.env.*
+!.env.example
+!**/.env.example
+# Local credentials and verification scripts
+*.pem
+*.key
+*.p12
+*.pfx
+prod_*_verify.mjs
+debug_*.mjs
 **/node_modules
 **/dist
 **/.venv

@@ -11,6 +11,7 @@ import { Alert, Button, Field, Input, LoadingBlock, PasswordInput, Select } from
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { api, ApiError } from "@/lib/api";
+import { normalizeUsn, validateUsn } from "@/lib/usn";
 import type { Department, Role } from "@/lib/types";
 
 const passwordRule = z
@@ -61,6 +62,7 @@ export function LoginPage() {
   const requestedRole = (location.state as { role?: unknown } | null)?.role;
   const [role, setRole] = useState<Role>(isRole(requestedRole) ? requestedRole : "student");
   const [error, setError] = useState<string | null>(null);
+  const [unregistered, setUnregistered] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const setupCompleted = useSetupCompleted();
 
@@ -68,6 +70,7 @@ export function LoginPage() {
     register,
     handleSubmit,
     formState: { errors },
+    setError: setFieldError,
     setValue,
   } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
 
@@ -78,15 +81,31 @@ export function LoginPage() {
   }, [user, loading, navigate]);
 
   const onSubmit = async (values: LoginForm) => {
+    if (role === "student") {
+      const result = validateUsn(values.identifier);
+      if (!result.ok) {
+        setFieldError("identifier", { message: result.message });
+        return;
+      }
+    }
     setSubmitting(true);
     setError(null);
+    setUnregistered(false);
     try {
-      const account = await login({ role, identifier: values.identifier.trim(), password: values.password });
+      const identifier = role === "student" ? normalizeUsn(values.identifier) : values.identifier.trim();
+      const account = await login({ role, identifier, password: values.password });
       notify(`Welcome back, ${account.name}.`, "success");
       const from = (location.state as { from?: string } | null)?.from;
       navigate(from && from !== "/login" ? from : homeForRole(account.role), { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to sign in. Please try again.");
+      const message = err instanceof ApiError ? err.message : "Unable to sign in. Please try again.";
+      setError(message);
+      setUnregistered(
+        role === "student" &&
+          err instanceof ApiError &&
+          err.status === 401 &&
+          /no student account/i.test(message),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -106,6 +125,7 @@ export function LoginPage() {
               onClick={() => {
                 setRole(item);
                 setError(null);
+                setUnregistered(false);
                 setValue("identifier", "");
               }}
               className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition ${
@@ -120,7 +140,18 @@ export function LoginPage() {
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
-        {error ? <Alert variant="error">{error}</Alert> : null}
+        {error ? (
+          <Alert variant="error">
+            <p>{error}</p>
+            {unregistered ? (
+              <p className="mt-1">
+                <Link to="/register/student" className="font-medium underline">
+                  Create a student account
+                </Link>
+              </p>
+            ) : null}
+          </Alert>
+        ) : null}
         {role === "admin" ? (
           <p className="text-xs text-slate-500">
             Administrator accounts are created during initial setup or by an existing administrator.
@@ -130,6 +161,7 @@ export function LoginPage() {
           label={role === "student" ? "USN" : "Email address"}
           htmlFor="identifier"
           error={errors.identifier?.message}
+          hint={role === "student" ? "10 characters, for example 4UB26CS001." : undefined}
         >
           <Input
             id="identifier"
@@ -184,8 +216,11 @@ export function LoginPage() {
 const registerSchema = z
   .object({
     name: z.string().min(2, "Enter your full name."),
-    identifier: z.string().min(6, "This field is required."),
+    identifier: z.string().min(1, "This field is required."),
     department_id: z.string().min(1, "Select your department."),
+    // Required only for students; validated in onSubmit so the shared form can
+    // also serve faculty registration.
+    section: z.string().optional(),
     password: passwordRule,
     confirm_password: z.string(),
   })
@@ -206,6 +241,7 @@ export function RegisterPage({ kind }: { kind: "student" | "faculty" }) {
     register,
     handleSubmit,
     formState: { errors },
+    setError: setFieldError,
   } = useForm<RegisterForm>({ resolver: zodResolver(registerSchema) });
 
   useEffect(() => {
@@ -215,16 +251,30 @@ export function RegisterPage({ kind }: { kind: "student" | "faculty" }) {
   }, []);
 
   const onSubmit = async (values: RegisterForm) => {
-    setSubmitting(true);
     setError(null);
     setExistingAccount(false);
+    let studentUsn = "";
+    if (kind === "student") {
+      const result = validateUsn(values.identifier);
+      if (!result.ok) {
+        setFieldError("identifier", { message: result.message });
+        return;
+      }
+      studentUsn = result.usn;
+      if (!values.section) {
+        setError("Select your section (A or B). Your section is required for feedback.");
+        return;
+      }
+    }
+    setSubmitting(true);
     try {
       const body =
         kind === "student"
           ? {
-              student_id: values.identifier.trim().toUpperCase(),
+              student_id: studentUsn,
               name: values.name.trim(),
               department_id: Number(values.department_id),
+              section: values.section,
               password: values.password,
               confirm_password: values.confirm_password,
             }
@@ -276,10 +326,12 @@ export function RegisterPage({ kind }: { kind: "student" | "faculty" }) {
           label={isStudent ? "USN" : "Email address"}
           htmlFor="identifier"
           error={errors.identifier?.message}
+          hint={isStudent ? "10 characters, for example 4UB26CS001." : undefined}
         >
           <Input
             id="identifier"
             placeholder={isStudent ? "4UB26CS001" : "you@college.edu"}
+            autoComplete={isStudent ? "username" : "email"}
             {...register("identifier")}
           />
         </Field>
@@ -295,6 +347,22 @@ export function RegisterPage({ kind }: { kind: "student" | "faculty" }) {
             ))}
           </Select>
         </Field>
+        {isStudent ? (
+          <Field
+            label="Section"
+            htmlFor="section"
+            hint="Your class section. Feedback is only shown for faculty assigned to this section."
+            error={errors.section?.message}
+          >
+            <Select id="section" defaultValue="" required {...register("section")}>
+              <option value="" disabled>
+                Select section
+              </option>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+            </Select>
+          </Field>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Password" htmlFor="password" error={errors.password?.message}>
             <PasswordInput id="password" autoComplete="new-password" {...register("password")} />

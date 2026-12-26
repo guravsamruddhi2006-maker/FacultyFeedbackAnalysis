@@ -20,6 +20,8 @@ def _conditions(
     semester_number: int | None = None,
     subject_code: str | None = None,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
+    section: str | None = None,
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
@@ -35,6 +37,12 @@ def _conditions(
     if faculty_id:
         clauses.append("co.faculty_id = %s")
         params.append(faculty_id)
+    if former_faculty_id:
+        clauses.append("co.former_faculty_id = %s")
+        params.append(former_faculty_id)
+    if section:
+        clauses.append("co.section = %s")
+        params.append(section)
     return (" AND ".join(clauses) if clauses else "TRUE"), params
 
 
@@ -50,9 +58,22 @@ def _row(conn: psycopg.Connection, sql: str, params: list[Any] | tuple[Any, ...]
         return cur.fetchone()
 
 
-def get_filter_options(conn: psycopg.Connection, *, faculty_id: int | None = None) -> dict[str, Any]:
-    scope = "WHERE co.faculty_id = %s" if faculty_id else ""
-    params: tuple[Any, ...] = (faculty_id,) if faculty_id else ()
+def get_filter_options(
+    conn: psycopg.Connection,
+    *,
+    faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
+) -> dict[str, Any]:
+    clauses: list[str] = []
+    params_list: list[Any] = []
+    if faculty_id:
+        clauses.append("co.faculty_id = %s")
+        params_list.append(faculty_id)
+    if former_faculty_id:
+        clauses.append("co.former_faculty_id = %s")
+        params_list.append(former_faculty_id)
+    scope = "WHERE " + " AND ".join(clauses) if clauses else "WHERE TRUE"
+    params: tuple[Any, ...] = tuple(params_list)
     years = _rows(
         conn,
         f"SELECT DISTINCT co.academic_year FROM course_offerings co {scope} ORDER BY co.academic_year DESC",
@@ -73,17 +94,37 @@ def get_filter_options(conn: psycopg.Connection, *, faculty_id: int | None = Non
         """,
         params,
     )
-    if faculty_id:
+    sections = _rows(
+        conn,
+        f"""
+        SELECT DISTINCT co.section
+        FROM course_offerings co
+        {scope} AND co.section IS NOT NULL
+        ORDER BY co.section
+        """,
+        params,
+    )
+    if faculty_id or former_faculty_id:
         faculty: list[dict] = []
     else:
         faculty = _rows(
             conn,
-            "SELECT faculty_id, name FROM faculty WHERE status = 'approved' ORDER BY name",
+            """
+            SELECT faculty_id, name, NULL::integer AS former_faculty_id, FALSE AS is_former
+            FROM faculty
+            WHERE status = 'approved'
+            UNION ALL
+            SELECT NULL::integer AS faculty_id, label AS name,
+                   former_faculty_id, TRUE AS is_former
+            FROM former_faculty
+            ORDER BY name
+            """,
             (),
         )
     return {
         "academic_years": [row["academic_year"] for row in years],
         "semesters": [row["semester_number"] for row in semesters],
+        "sections": [row["section"] for row in sections],
         "subjects": subjects,
         "faculty": faculty,
     }
@@ -93,15 +134,19 @@ def _question_stats(
     conn: psycopg.Connection,
     *,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
     academic_year: str | None = None,
     semester_number: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
 ) -> list[dict]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
@@ -138,15 +183,19 @@ def _rating_distribution(
     conn: psycopg.Connection,
     *,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
     academic_year: str | None = None,
     semester_number: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
 ) -> list[dict]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
@@ -179,9 +228,11 @@ def _comments(
     conn: psycopg.Connection,
     *,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
     academic_year: str | None = None,
     semester_number: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
     limit: int = 250,
 ) -> list[dict]:
     where, params = _conditions(
@@ -189,12 +240,14 @@ def _comments(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
         f"""
         SELECT fb.feedback_id, fb.comment, fb.submitted_at,
-               co.academic_year, co.semester_number, co.subject_code,
+               co.academic_year, co.semester_number, co.subject_code, co.section,
                s.subject_name
         FROM feedback fb
         JOIN course_offerings co ON co.offering_id = fb.offering_id
@@ -214,21 +267,26 @@ def _comments(
 def _subject_summary(
     conn: psycopg.Connection,
     *,
-    faculty_id: int,
+    faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
     academic_year: str | None,
     semester_number: int | None,
     subject_code: str | None,
+    section: str | None = None,
 ) -> list[dict]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
         f"""
-        SELECT co.subject_code, s.subject_name, co.semester_number,
+        SELECT co.academic_year, co.subject_code, s.subject_name,
+               co.semester_number, co.section,
                ROUND(COALESCE(AVG(fa.rating), 0)::numeric, 2) AS average_rating,
                COUNT(DISTINCT fb.feedback_id)::int AS response_count,
                COUNT(DISTINCT co.offering_id)::int AS offering_count
@@ -237,8 +295,10 @@ def _subject_summary(
         LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
         LEFT JOIN feedback_answer fa ON fa.feedback_id = fb.feedback_id
         WHERE {where}
-        GROUP BY co.subject_code, s.subject_name, co.semester_number
-        ORDER BY co.subject_code
+        GROUP BY co.academic_year, co.subject_code, s.subject_name,
+                 co.semester_number, co.section
+        ORDER BY co.academic_year, co.subject_code, co.semester_number,
+                 co.section NULLS FIRST
         """,
         params,
     )
@@ -248,14 +308,18 @@ def _subject_summary(
 def _trend(
     conn: psycopg.Connection,
     *,
-    faculty_id: int,
+    faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
     semester_number: int | None,
     subject_code: str | None,
+    section: str | None = None,
 ) -> list[dict]:
     where, params = _conditions(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
@@ -325,17 +389,21 @@ def get_my_faculty_id(conn: psycopg.Connection, faculty_id: int) -> dict | None:
 
 def faculty_dashboard(
     conn: psycopg.Connection,
-    faculty_id: int,
+    faculty_id: int | None = None,
     *,
+    former_faculty_id: int | None = None,
     academic_year: str | None = None,
     semester_number: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
 ) -> dict[str, Any]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     overall = _row(
         conn,
@@ -352,19 +420,30 @@ def faculty_dashboard(
     question_rows = _question_stats(
         conn,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=section,
     )
     comments = _comments(
         conn,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=section,
     )
     strengths, improvements = _evidence_insights(question_rows)
-    trend_rows = _trend(conn, faculty_id=faculty_id, semester_number=semester_number, subject_code=subject_code)
+    trend_rows = _trend(
+        conn,
+        faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        semester_number=semester_number,
+        subject_code=subject_code,
+        section=section,
+    )
     insights = build_insights(
         question_rows=question_rows,
         comments=comments,
@@ -374,10 +453,15 @@ def faculty_dashboard(
     insights["generated_at"] = datetime.now(timezone.utc).isoformat()
     return {
         "faculty_id": faculty_id,
+        "former_faculty_id": former_faculty_id,
+        "is_former": former_faculty_id is not None,
         "filters": {
             "academic_year": academic_year,
             "semester_number": semester_number,
             "subject_code": subject_code,
+            "faculty_id": faculty_id,
+            "former_faculty_id": former_faculty_id,
+            "section": section,
         },
         "overall": {
             "average_rating": float(overall["average_rating"]),
@@ -387,16 +471,20 @@ def faculty_dashboard(
         "rating_distribution": _rating_distribution(
             conn,
             faculty_id=faculty_id,
+            former_faculty_id=former_faculty_id,
             academic_year=academic_year,
             semester_number=semester_number,
             subject_code=subject_code,
+            section=section,
         ),
         "subject_summary": _subject_summary(
             conn,
             faculty_id=faculty_id,
+            former_faculty_id=former_faculty_id,
             academic_year=academic_year,
             semester_number=semester_number,
             subject_code=subject_code,
+            section=section,
         ),
         "trend": trend_rows,
         "comments": comments,
@@ -405,22 +493,35 @@ def faculty_dashboard(
         "insights": insights,
         "trend_insights": build_trend_insights(trend_rows),
         "sentiment": _sentiment_block(comments),
-        "filter_options": get_filter_options(conn, faculty_id=faculty_id),
-        "privacy_notice": "All feedback is anonymous. Student identifiers are never returned by faculty endpoints.",
+        "filter_options": get_filter_options(
+            conn, faculty_id=faculty_id, former_faculty_id=former_faculty_id
+        ),
+        "privacy_notice": (
+            "No student identifiers are returned and student accounts are never linked "
+            "to analytics responses. Historical comments are kept verbatim and may "
+            "mention a person."
+        ),
     }
 
 
 def performance_comparison(
     conn: psycopg.Connection,
-    faculty_id: int,
+    faculty_id: int | None = None,
     *,
+    former_faculty_id: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
 ) -> dict[str, Any]:
-    where, params = _conditions(faculty_id=faculty_id, subject_code=subject_code)
+    where, params = _conditions(
+        faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        subject_code=subject_code,
+        section=section,
+    )
     rows = _rows(
         conn,
         f"""
-        SELECT co.academic_year, co.subject_code, s.subject_name,
+        SELECT co.academic_year, co.subject_code, co.section, s.subject_name,
                ROUND(COALESCE(AVG(fa.rating), 0)::numeric, 2) AS average_rating,
                COUNT(DISTINCT fb.feedback_id)::int AS response_count
         FROM course_offerings co
@@ -428,8 +529,8 @@ def performance_comparison(
         LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
         LEFT JOIN feedback_answer fa ON fa.feedback_id = fb.feedback_id
         WHERE {where}
-        GROUP BY co.academic_year, co.subject_code, s.subject_name
-        ORDER BY co.academic_year, co.subject_code
+        GROUP BY co.academic_year, co.subject_code, co.section, s.subject_name
+        ORDER BY co.academic_year, co.subject_code, co.section NULLS FIRST
         """,
         params,
     )
@@ -441,7 +542,9 @@ def performance_comparison(
         direction = "improving" if delta > 0.05 else "declining" if delta < -0.05 else "stable"
     return {
         "faculty_id": faculty_id,
+        "former_faculty_id": former_faculty_id,
         "subject_code": subject_code,
+        "section": section,
         "comparison": comparison,
         "delta": delta,
         "direction": direction,
@@ -456,31 +559,55 @@ def faculty_performance_overview(
     semester_number: int | None = None,
     subject_code: str | None = None,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
+    section: str | None = None,
 ) -> list[dict]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     rows = _rows(
         conn,
         f"""
-        SELECT f.faculty_id, f.name, f.email,
-               COUNT(DISTINCT co.offering_id)::int AS offering_count,
-               COUNT(DISTINCT fb.feedback_id)::int AS response_count,
-               ROUND(COALESCE(AVG(fa.rating), 0)::numeric, 2) AS average_rating
-        FROM faculty f
-        JOIN course_offerings co ON co.faculty_id = f.faculty_id
-        LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
-        LEFT JOIN feedback_answer fa ON fa.feedback_id = fb.feedback_id
-        WHERE {where}
-        GROUP BY f.faculty_id, f.name, f.email
-        ORDER BY average_rating DESC, f.name
+        SELECT * FROM (
+            SELECT f.faculty_id, NULL::integer AS former_faculty_id,
+                   f.name, f.email,
+                   COUNT(DISTINCT co.offering_id)::int AS offering_count,
+                   COUNT(DISTINCT fb.feedback_id)::int AS response_count,
+                   ROUND(COALESCE(AVG(fa.rating), 0)::numeric, 2) AS average_rating
+            FROM faculty f
+            JOIN course_offerings co ON co.faculty_id = f.faculty_id
+            LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
+            LEFT JOIN feedback_answer fa ON fa.feedback_id = fb.feedback_id
+            WHERE {where}
+            GROUP BY f.faculty_id, f.name, f.email
+
+            UNION ALL
+
+            SELECT NULL::integer AS faculty_id, ff.former_faculty_id,
+                   ff.label AS name, NULL::varchar AS email,
+                   COUNT(DISTINCT co.offering_id)::int AS offering_count,
+                   COUNT(DISTINCT fb.feedback_id)::int AS response_count,
+                   ROUND(COALESCE(AVG(fa.rating), 0)::numeric, 2) AS average_rating
+            FROM former_faculty ff
+            JOIN course_offerings co ON co.former_faculty_id = ff.former_faculty_id
+            LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
+            LEFT JOIN feedback_answer fa ON fa.feedback_id = fb.feedback_id
+            WHERE {where}
+            GROUP BY ff.former_faculty_id, ff.label
+        ) overview
+        ORDER BY average_rating DESC, name
         """,
-        params,
+        params * 2,
     )
-    return [{**row, "average_rating": float(row["average_rating"])} for row in rows]
+    return [
+        {**row, "is_former": row["faculty_id"] is None, "average_rating": float(row["average_rating"])}
+        for row in rows
+    ]
 
 
 def admin_dashboard(
@@ -490,12 +617,16 @@ def admin_dashboard(
     semester_number: int | None = None,
     subject_code: str | None = None,
     faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
+    section: str | None = None,
 ) -> dict[str, Any]:
     where, params = _conditions(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     counts = _row(
         conn,
@@ -535,6 +666,8 @@ def admin_dashboard(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     question_rows = _question_stats(
         conn,
@@ -542,6 +675,8 @@ def admin_dashboard(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     _, improvements = _evidence_insights(question_rows)
     sentiment = _sentiment_block(comments)
@@ -572,6 +707,8 @@ def admin_dashboard(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     year_rows = _rows(
         conn,
@@ -589,12 +726,23 @@ def admin_dashboard(
         year_params,
     )
 
+    former_label = None
+    if former_faculty_id is not None:
+        former_row = _row(
+            conn,
+            "SELECT label FROM former_faculty WHERE former_faculty_id = %s",
+            [former_faculty_id],
+        )
+        former_label = former_row["label"] if former_row else None
     return {
         "filters": {
             "academic_year": academic_year,
             "semester_number": semester_number,
             "subject_code": subject_code,
             "faculty_id": faculty_id,
+            "former_faculty_id": former_faculty_id,
+            "former_faculty_label": former_label,
+            "section": section,
         },
         "counts": {**counts, **scope},
         "submission_rate": round(100 * feedback_count / denominator, 1),
@@ -605,6 +753,8 @@ def admin_dashboard(
             semester_number=semester_number,
             subject_code=subject_code,
             faculty_id=faculty_id,
+            former_faculty_id=former_faculty_id,
+            section=section,
         ),
         "semester_analytics": [{**row, "average_rating": float(row["average_rating"])} for row in semester_rows],
         "academic_year_comparison": [{**row, "average_rating": float(row["average_rating"])} for row in year_rows],
@@ -613,18 +763,105 @@ def admin_dashboard(
         "insights": insights,
         "sentiment": sentiment,
         "filter_options": get_filter_options(conn),
-        "privacy_notice": "Aggregates only. Student identities are not included in analytics or exports.",
+        "privacy_notice": (
+            "Aggregates never include student identifiers or links to student accounts. "
+            "Historical comments are kept verbatim and may mention a person."
+        ),
     }
+
+
+def completion_history_for_owner(
+    conn: psycopg.Connection,
+    *,
+    faculty_id: int | None = None,
+    former_faculty_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Anonymous historical completion aggregates for one live or former owner.
+
+    Rows contain only aggregate eligible/submitted counts per subject, academic
+    year, semester and section; no student identifier is stored or returned.
+    """
+    if (faculty_id is None) == (former_faculty_id is None):
+        return []
+    column = "faculty_id" if faculty_id is not None else "former_faculty_id"
+    value = faculty_id if faculty_id is not None else former_faculty_id
+    rows = _rows(
+        conn,
+        f"""
+        SELECT subject_code, academic_year, semester_number, section,
+               archived_eligible_count, archived_submitted_count
+        FROM completion_history
+        WHERE {column} = %s
+        ORDER BY academic_year, semester_number, subject_code, section
+        """,
+        [value],
+    )
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        eligible = int(row["archived_eligible_count"])
+        submitted = int(row["archived_submitted_count"])
+        results.append(
+            {
+                "subject_code": row["subject_code"],
+                "academic_year": row["academic_year"],
+                "semester_number": row["semester_number"],
+                "section": row["section"],
+                "eligible_count": eligible,
+                "submitted_count": submitted,
+                "completion_percentage": (
+                    round((submitted / eligible) * 100, 1) if eligible else 0.0
+                ),
+            }
+        )
+    return results
 
 
 def faculty_analytics_for_admin(
     conn: psycopg.Connection,
-    faculty_id: int,
+    faculty_id: int | None = None,
     *,
+    former_faculty_id: int | None = None,
     academic_year: str | None = None,
     semester_number: int | None = None,
     subject_code: str | None = None,
+    section: str | None = None,
 ) -> dict[str, Any]:
+    if former_faculty_id is not None:
+        former = _row(
+            conn,
+            """
+            SELECT former_faculty_id, label AS name
+            FROM former_faculty
+            WHERE former_faculty_id = %s
+            """,
+            [former_faculty_id],
+        )
+        if former is None:
+            raise KeyError("Faculty not found")
+        data = faculty_dashboard(
+            conn,
+            None,
+            former_faculty_id=former_faculty_id,
+            academic_year=academic_year,
+            semester_number=semester_number,
+            subject_code=subject_code,
+            section=section,
+        )
+        data["faculty"] = {
+            "faculty_id": None,
+            "former_faculty_id": former["former_faculty_id"],
+            "name": former["name"],
+            "email": None,
+            "department_id": None,
+            "status": "former",
+            "is_former": True,
+        }
+        data["completion_history"] = completion_history_for_owner(
+            conn, former_faculty_id=former_faculty_id
+        )
+        return data
+    if faculty_id is None:
+        raise KeyError("Faculty not found")
     faculty = get_my_faculty_id(conn, faculty_id)
     if faculty is None:
         raise KeyError("Faculty not found")
@@ -634,8 +871,12 @@ def faculty_analytics_for_admin(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=section,
     )
     data["faculty"] = faculty
+    data["completion_history"] = completion_history_for_owner(
+        conn, faculty_id=faculty_id
+    )
     return data
 
 
@@ -645,10 +886,12 @@ def admin_faculty_comparison(
     subject_code: str,
     academic_year: str | None = None,
     semester_number: int | None = None,
+    section: str | None = None,
 ) -> list[dict]:
     return faculty_performance_overview(
         conn,
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=section,
     )

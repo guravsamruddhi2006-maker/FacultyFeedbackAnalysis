@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.common import Email, USN
@@ -9,6 +11,9 @@ class StudentRegister(BaseModel):
     student_id: USN
     name: str = Field(min_length=2, max_length=120)
     department_id: int = Field(gt=0)
+    # Section belongs to the student's class group. It is required for new
+    # accounts and is never inferred from the sign-in request.
+    section: Literal["A", "B"]
     password: str
     confirm_password: str
 

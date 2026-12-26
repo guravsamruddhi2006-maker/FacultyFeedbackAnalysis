@@ -1,5 +1,8 @@
 export type Role = "admin" | "faculty" | "student";
 
+/** A class section is A or B. `null` means legacy data awaiting admin verification. */
+export type Section = "A" | "B";
+
 export interface AuthUser {
   id: string;
   role: Role;
@@ -37,6 +40,7 @@ export interface FacultySelection {
   subject_name: string;
   academic_year: string;
   semester_number: number;
+  section: Section | null;
   is_active: boolean;
   offering_id: number | null;
   response_count: number;
@@ -79,6 +83,7 @@ export interface StudentRow {
   name: string;
   department_id: number;
   department_name?: string;
+  section?: Section | null;
   created_at?: string;
   feedback_count?: number;
   is_active?: boolean;
@@ -91,8 +96,10 @@ export interface Offering {
   semester_number: number;
   subject_code: string;
   subject_name: string;
-  faculty_id: number;
+  faculty_id: number | null;
+  former_faculty_id?: number | null;
   faculty_name: string;
+  section?: Section | null;
   start_date?: string | null;
   end_date?: string | null;
   period_open?: boolean;
@@ -138,6 +145,7 @@ export interface CommentRow {
   semester_number: number;
   subject_code: string;
   subject_name: string;
+  section?: Section | null;
   sentiment: {
     label: "positive" | "neutral" | "negative";
     score: number;
@@ -170,6 +178,7 @@ export interface Analytics {
     semester_number: number;
     subject_code: string;
     subject_name: string;
+    section?: Section | null;
     response_count: number;
     average_rating: number;
   }>;
@@ -225,8 +234,14 @@ export interface Analytics {
 export interface FilterOptions {
   academic_years: string[];
   semesters: number[];
+  sections: string[];
   subjects: Array<{ subject_code: string; subject_name: string }>;
-  faculty: Array<{ faculty_id: number; name: string }>;
+  faculty: Array<{
+    faculty_id: number | null;
+    former_faculty_id?: number | null;
+    is_former?: boolean;
+    name: string;
+  }>;
 }
 
 export interface CompletionPeriod {
@@ -238,6 +253,7 @@ export interface CompletionPeriod {
 export interface PendingStudent {
   student_id: string;
   name: string;
+  section?: Section | null;
   department_name: string;
 }
 
@@ -246,6 +262,7 @@ export interface CompletionSummary {
   subject_name: string;
   academic_year: string;
   semester_number: number;
+  section: Section | null;
   period: CompletionPeriod | null;
   roster_available: boolean;
   eligible_count: number;
@@ -261,6 +278,8 @@ export interface EnrollmentRow {
   enrollment_id: number;
   student_id: string;
   name: string;
+  section: Section | null;
+  student_section: Section | null;
   department_id: number;
   department_name: string;
   is_active: boolean;
@@ -273,6 +292,7 @@ export interface EnrollmentListResponse {
     subject_name: string;
     academic_year: string;
     semester_number: number;
+    section: Section | null;
   };
   items: EnrollmentRow[];
   total: number;
@@ -286,4 +306,275 @@ export interface EnrollmentBulkResult {
   skipped_existing: number;
   unknown: string[];
   inactive: string[];
+  section_mismatch: string[];
+}
+
+/** Administrator view of one faculty/subject/section assignment. */
+export interface FacultyAssignment {
+  selection_id: number;
+  faculty_id: number;
+  faculty_name: string;
+  faculty_email: string;
+  subject_code: string;
+  subject_name: string;
+  academic_year: string;
+  semester_number: number;
+  section: Section | null;
+  is_active: boolean;
+  origin: string;
+  response_count: number;
+  offering_id: number | null;
+  created_at?: string;
+  updated_at?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Administrator data lifecycle (graduation / departure / permanent deletion)
+// ---------------------------------------------------------------------------
+
+export type LifecycleScope = "all" | "graduated" | "departed" | "deidentified";
+
+export interface StudentLifecycleRow {
+  student_id: string;
+  name: string;
+  department_id: number;
+  department_name: string;
+  section: Section | null;
+  is_active: boolean;
+  graduated_at: string | null;
+  deidentified_at: string | null;
+  feedback_count: number;
+  has_open_period_enrollment: boolean;
+}
+
+export interface FacultyLifecycleRow {
+  faculty_id: number;
+  name: string;
+  email: string;
+  department_id: number;
+  department_name: string;
+  status: string;
+  departed_at: string | null;
+  deidentified_at: string | null;
+  offering_count: number;
+  response_count: number;
+  report_count: number;
+}
+
+export interface LifecycleBlocker {
+  code: string;
+  message: string;
+}
+
+export interface LifecycleHistoryEntry {
+  action: string;
+  actor_role: string;
+  actor_id: string;
+  details: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface StudentDeletionImpact {
+  entity_type: "student";
+  student_id: string;
+  name: string;
+  department_id: number;
+  department_name: string;
+  section: Section | null;
+  is_active: boolean;
+  graduated_at: string | null;
+  deidentified_at: string | null;
+  latest_enrollment: {
+    academic_year: string;
+    semester_number: number;
+    section: Section | null;
+  } | null;
+  counts: {
+    feedback: number;
+    answers: number;
+    enrollments: number;
+    password_reset_tokens: number;
+  };
+  open_period_enrollments: Array<{
+    academic_year: string;
+    semester_number: number;
+    subject_code: string;
+    section: Section | null;
+  }>;
+  blockers: LifecycleBlocker[];
+  can_delete: boolean;
+  required_confirmation: string;
+  export_window_minutes: number;
+  deletion_notice: string;
+}
+
+export interface StudentLifecycleImpact {
+  entity_type: "student";
+  student_id: string;
+  name: string;
+  department_id: number;
+  department_name: string;
+  section: Section | null;
+  is_active: boolean;
+  graduated_at: string | null;
+  deidentified_at: string | null;
+  counts: {
+    feedback: number;
+    answers: number;
+    enrollments: number;
+    password_reset_tokens: number;
+  };
+  open_period_enrollments: Array<{
+    academic_year: string;
+    semester_number: number;
+    subject_code: string;
+    section: Section | null;
+  }>;
+  blockers: LifecycleBlocker[];
+  can_delete: boolean;
+  /** Retained for compatibility with Phase 1 callers; same value as can_delete. */
+  can_deidentify: boolean;
+  required_confirmation: string | null;
+  export_window_minutes: number;
+  deletion_notice: string;
+  history: LifecycleHistoryEntry[];
+}
+
+export interface FacultyLifecycleImpact {
+  entity_type: "faculty";
+  faculty_id: number;
+  name: string;
+  email: string;
+  department_id: number;
+  department_name: string;
+  status: string;
+  departed_at: string | null;
+  deidentified_at: string | null;
+  counts: {
+    offerings: number;
+    feedback: number;
+    answers: number;
+    selections: number;
+    subject_requests: number;
+    performance_reports: number;
+    password_reset_tokens: number;
+  };
+  open_period_offerings?: Array<{
+    academic_year: string;
+    semester_number: number;
+    subject_code: string;
+    section: Section | null;
+  }>;
+  blockers: LifecycleBlocker[];
+  can_delete: boolean;
+  /** Retained for compatibility with Phase 1 callers; same value as can_delete. */
+  can_deidentify: boolean;
+  former_faculty_label: string;
+  required_confirmation: string | null;
+  export_window_minutes: number;
+  deletion_notice: string;
+  history: LifecycleHistoryEntry[];
+}
+
+export interface LifecycleDeletionResult {
+  entity_type: "student" | "faculty";
+  deleted: boolean;
+  deleted_at: string;
+  former_faculty_id?: number;
+  former_faculty_label?: string;
+  counts: Record<string, number>;
+  preserved: Record<string, number>;
+  audit_logs_removed: number;
+  message: string;
+}
+
+export interface LifecycleCleanupHistoryEntry {
+  action: string;
+  actor_role: string;
+  actor_id: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  details: Record<string, unknown>;
+  created_at: string | null;
+}
+
+/** Read-only preview of a legacy Phase 1 pseudonymised student record. */
+export interface LegacyStudentCleanupRow {
+  entity_type: "student";
+  student_id: string;
+  name: string | null;
+  recovery_email: string | null;
+  department_id: number;
+  department_name: string;
+  section: Section | null;
+  is_active: boolean;
+  graduated_at: string | null;
+  deidentified_at: string | null;
+  remaining_personal_fields: string[];
+  dependencies: {
+    feedback: number;
+    answers: number;
+    enrollments: number;
+    password_reset_tokens: number;
+    audit_logs: number;
+  };
+  open_period_enrollments: Array<{
+    academic_year: string;
+    semester_number: number;
+    subject_code: string;
+    section: Section | null;
+  }>;
+  blockers: LifecycleBlocker[];
+  can_cleanup: boolean;
+  required_confirmation: string;
+  preservation_notice: string;
+}
+
+/** Read-only preview of a legacy Phase 1 pseudonymised faculty record. */
+export interface LegacyFacultyCleanupRow {
+  entity_type: "faculty";
+  faculty_id: number;
+  name: string | null;
+  email: string | null;
+  department_id: number;
+  department_name: string;
+  status: string;
+  departed_at: string | null;
+  deidentified_at: string | null;
+  remaining_personal_fields: string[];
+  dependencies: {
+    offerings: number;
+    feedback: number;
+    answers: number;
+    selections: number;
+    subject_requests: number;
+    performance_reports: number;
+    password_reset_tokens: number;
+    audit_logs: number;
+  };
+  open_period_offerings: Array<{
+    academic_year: string;
+    semester_number: number;
+    subject_code: string;
+    section: Section | null;
+  }>;
+  blockers: LifecycleBlocker[];
+  can_cleanup: boolean;
+  required_confirmation: string;
+  preservation_notice: string;
+}
+
+export interface LegacyCleanupPreview {
+  generated_at: string;
+  summary: {
+    students: number;
+    faculty: number;
+    students_ready: number;
+    faculty_ready: number;
+  };
+  students: LegacyStudentCleanupRow[];
+  faculty: LegacyFacultyCleanupRow[];
+  automatic_deletion: boolean;
+  requires_export_before_cleanup: boolean;
+  notice: string;
 }

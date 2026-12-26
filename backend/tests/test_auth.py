@@ -35,6 +35,7 @@ def test_student_registration_and_login(client: TestClient, data: dict) -> None:
         "student_id": "4UB26CS099",
         "name": "New Student",
         "department_id": data["department_id"],
+        "section": "A",
         "password": "Student1Pass",
         "confirm_password": "Student1Pass",
     }

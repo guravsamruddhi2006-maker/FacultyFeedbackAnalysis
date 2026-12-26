@@ -317,7 +317,8 @@ def list_course_offerings(
         cur.execute(
             f"""
             SELECT co.offering_id, co.academic_year, co.semester_number, co.subject_code,
-                   s.subject_name, co.faculty_id, f.name AS faculty_name,
+                   s.subject_name, co.faculty_id, co.former_faculty_id,
+                   COALESCE(f.name, ff.label, 'Former faculty member') AS faculty_name,
                    EXISTS (
                      SELECT 1 FROM feedback_periods fp
                      WHERE fp.academic_year = co.academic_year
@@ -326,9 +327,11 @@ def list_course_offerings(
                    ) AS period_open
             FROM course_offerings co
             JOIN subjects s ON s.subject_code = co.subject_code
-            JOIN faculty f ON f.faculty_id = co.faculty_id
+            LEFT JOIN faculty f ON f.faculty_id = co.faculty_id
+            LEFT JOIN former_faculty ff ON ff.former_faculty_id = co.former_faculty_id
             WHERE {where}
-            ORDER BY co.academic_year DESC, co.semester_number, co.subject_code, f.name
+            ORDER BY co.academic_year DESC, co.semester_number, co.subject_code,
+                     COALESCE(f.name, ff.label, 'Former faculty member')
             LIMIT %s OFFSET %s
             """,
             params + [page_size, (page - 1) * page_size],

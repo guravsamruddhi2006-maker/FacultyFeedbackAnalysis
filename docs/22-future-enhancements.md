@@ -83,14 +83,17 @@ A realistic roadmap. Items are grouped by value and effort, and each notes what 
 
 ## 22.7 Data and reporting
 
+The administrator **Data lifecycle** page (`/admin/lifecycle`) now implements explicit graduation/departure confirmation, a per-person JSON export, irreversible permanent deletion that keeps feedback/analytics without an account link and moves faculty history to stable `Former Faculty Member NNN` labels, plus an explicit read-only preview/export/confirmation workflow for legacy Phase 1 rows. Historical completion percentages are preserved with anonymous aggregate counts, and former-faculty analytics/reports remain filterable by historical label without deleting identity. Verbatim comments and historical context may still identify a person. The items below are what remains.
+
 | Enhancement | Description |
 |-------------|-------------|
 | **Streaming exports** | Avoid the 30-second serverless limit |
 | **Scheduled archiving** | Move old feedback to cold storage |
-| **Data retention policy** | Configurable purge after N years |
+| **Configurable retention policy** | Automatic purge after N years; lifecycle permanent deletion is currently administrator-driven |
 | **Anonymised research export** | Strip identifiers, add a data dictionary |
-| **Data-subject export** | Per-user bundle for privacy requests |
+| **Self-service data-subject export** | A student/faculty-initiated bundle instead of an administrator-run export |
 | **Soft-delete audit** | Track every deletion, not just audited actions |
+| **Bulk lifecycle operations** | Permanently delete a whole graduating cohort in one reviewed batch (currently disabled to avoid accidental bulk deletion) |
 
 ## 22.8 Developer experience
 

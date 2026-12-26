@@ -4,10 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-WORKDIR /app/backend
+WORKDIR /app
 
-COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 COPY database/ ./database/
@@ -19,6 +19,8 @@ ENV APP_ENV=production \
     DB_NAME=faculty_feedback \
     DB_USER=postgres \
     DB_PASSWORD=postgres
+
+WORKDIR /app/backend
 
 EXPOSE 8000
 

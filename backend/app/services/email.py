@@ -23,7 +23,7 @@ from email.utils import formataddr
 
 import httpx
 
-from app.core.config import settings
+from app.core.config import is_local_hostname, settings
 
 logger = logging.getLogger("facultyinsight.email")
 
@@ -44,12 +44,22 @@ def provider_name() -> str:
 
 
 def is_configured() -> bool:
-    """True only when the selected provider has everything it needs."""
+    """True only when the selected provider has everything it needs safely."""
     provider = provider_name()
     if provider == "resend":
         return bool(settings.resend_api_key and settings.email_from)
     if provider == "smtp":
-        return bool(settings.smtp_host and settings.email_from)
+        if not (settings.smtp_host and settings.email_from):
+            return False
+        if settings.app_env == "production":
+            # Fail closed: a production deployment must never relay through a
+            # local mail catcher or send credentials over an unencrypted link.
+            return (
+                not is_local_hostname(settings.smtp_host)
+                and (settings.smtp_use_tls or settings.smtp_use_ssl)
+                and bool(settings.smtp_username and settings.smtp_password)
+            )
+        return True
     return False
 
 
@@ -65,9 +75,19 @@ def send_email(message: OutgoingEmail) -> bool:
         if provider == "resend":
             return _send_resend(message)
         return _send_smtp(message)
-    except Exception:  # noqa: BLE001 - delivery must never break the API
-        # Do not log the recipient, the body or provider credentials.
-        logger.exception("Email delivery failed via %s.", provider)
+    except smtplib.SMTPResponseException as exc:
+        # Log only the provider and SMTP status code. Never log the message
+        # body, reset link/token, recipient or provider credentials.
+        logger.error(
+            "Email delivery failed via %s (SMTP status %s).", provider, exc.smtp_code
+        )
+        return False
+    except Exception as exc:  # noqa: BLE001 - delivery must never break the API
+        # Log only the exception class: messages from libraries may include
+        # request details, addresses or provider responses.
+        logger.error(
+            "Email delivery failed via %s (%s).", provider, type(exc).__name__
+        )
         return False
 
 

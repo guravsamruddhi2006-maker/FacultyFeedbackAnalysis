@@ -224,7 +224,8 @@ def test_unknown_account_is_indistinguishable(
 def test_student_role_cannot_target_a_faculty_account(
     client: TestClient, data: dict[str, Any], outbox: list[OutgoingEmail]
 ) -> None:
-    response = client.post(
+    # A faculty email is not a valid student USN and is rejected by validation.
+    malformed = client.post(
         REQUEST_URL,
         json={
             "role": "student",
@@ -232,7 +233,19 @@ def test_student_role_cannot_target_a_faculty_account(
             "recovery_email": "attacker@test.local",
         },
     )
-    assert response.status_code == 202
+    assert malformed.status_code == 422
+    assert outbox == []
+    # A well-formed but different USN gets the same generic response as any
+    # unknown account, and cannot target the faculty email either.
+    unknown = client.post(
+        REQUEST_URL,
+        json={
+            "role": "student",
+            "identifier": "4UB26CS999",
+            "recovery_email": "attacker@test.local",
+        },
+    )
+    assert unknown.status_code == 202
     assert outbox == []
     # The faculty password is unchanged.
     assert (
@@ -370,3 +383,88 @@ def test_reset_token_is_stored_hashed(
         stored = [row["token_hash"] for row in cur.fetchall()]
     assert stored == [hash_reset_token(token)]
     assert token not in stored
+
+
+def test_pending_faculty_cannot_request_a_reset(
+    client: TestClient, data: dict[str, Any], outbox: list[OutgoingEmail]
+) -> None:
+    response = client.post(
+        REQUEST_URL, json={"role": "faculty", "identifier": "pending@test.local"}
+    )
+    assert response.status_code == 202
+    assert response.json() == {"message": GENERIC_MESSAGE, "email_configured": True}
+    assert outbox == []
+
+
+def test_inactive_accounts_cannot_request_a_reset(
+    client: TestClient, data: dict[str, Any], db, outbox: list[OutgoingEmail]
+) -> None:
+    with db.cursor() as cur:
+        cur.execute("UPDATE admins SET is_active = FALSE WHERE admin_id = %s", (data["admin_id"],))
+        cur.execute(
+            "UPDATE students SET is_active = FALSE, recovery_email = %s WHERE student_id = %s",
+            ("student.one@test.local", data["student_id"]),
+        )
+    db.commit()
+
+    for payload in (
+        {"role": "admin", "identifier": "admin@test.local"},
+        {
+            "role": "student",
+            "identifier": data["student_id"],
+            "recovery_email": "student.one@test.local",
+        },
+    ):
+        response = client.post(REQUEST_URL, json=payload)
+        assert response.status_code == 202
+        assert response.json()["email_configured"] is True
+    assert outbox == []
+
+
+def test_new_request_invalidates_previous_unused_token(
+    client: TestClient, data: dict[str, Any], outbox: list[OutgoingEmail]
+) -> None:
+    client.post(REQUEST_URL, json={"role": "admin", "identifier": "admin@test.local"})
+    first_token = token_from(outbox)
+    client.post(REQUEST_URL, json={"role": "admin", "identifier": "admin@test.local"})
+    second_token = token_from(outbox)
+    assert first_token != second_token
+
+    assert confirm(client, first_token).status_code == 400
+    assert confirm(client, second_token).status_code == 200
+    assert confirm(client, second_token).status_code == 400
+
+
+def test_successful_reset_invalidates_other_outstanding_tokens(
+    client: TestClient, data: dict[str, Any], db, outbox: list[OutgoingEmail]
+) -> None:
+    client.post(REQUEST_URL, json={"role": "admin", "identifier": "admin@test.local"})
+    reset_token = token_from(outbox)
+    other_token = "other-outstanding-token-0123456789"
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO password_reset_tokens (admin_id, token_hash, expires_at)
+            VALUES (%s, %s, CURRENT_TIMESTAMP + INTERVAL '30 minutes')
+            """,
+            (data["admin_id"], hash_reset_token(other_token)),
+        )
+    db.commit()
+
+    assert confirm(client, reset_token).status_code == 200
+    assert confirm(client, other_token).status_code == 400
+
+
+def test_issued_token_expires_in_about_thirty_minutes(
+    client: TestClient, data: dict[str, Any], db, outbox: list[OutgoingEmail]
+) -> None:
+    client.post(REQUEST_URL, json={"role": "admin", "identifier": "admin@test.local"})
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            SELECT EXTRACT(EPOCH FROM (expires_at - created_at))::int AS lifetime_seconds
+            FROM password_reset_tokens
+            """
+        )
+        lifetime = cur.fetchone()["lifetime_seconds"]
+    assert 29 * 60 <= lifetime <= 30 * 60 + 5

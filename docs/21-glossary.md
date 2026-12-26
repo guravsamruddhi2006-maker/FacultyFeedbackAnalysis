@@ -15,9 +15,10 @@ Terms used across the codebase and this documentation.
 | **Faculty** | A teacher account, identified by email. |
 | **Student** | A learner account, identified by USN. |
 | **Administrator** | A privileged account that manages the catalog and accounts. |
-| **USN** | University Serial Number; the student's login identifier. Pattern `^[A-Za-z0-9]{6,50}$`. |
-| **Offering** | A concrete instance of a subject taught by a faculty member in a year and semester. Feedback attaches to an offering. |
-| **Selection** | A faculty member's declaration that they teach a subject in a year and semester. |
+| **USN** | University Serial Number; the student's login identifier. API format `^[0-9][A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{3}$` after trim/uppercase (for example `4UB26CS001`), unique case-insensitively. |
+| **Section** | A class section, `A` or `B`. It belongs to each student and to each faculty-subject assignment; `NULL` means a legacy row that an administrator must verify. |
+| **Offering** | A concrete instance of a subject taught by a faculty member in a year, semester and section. Feedback attaches to an offering. |
+| **Selection** | A faculty member's declaration that they teach a subject in a year, semester and section. |
 | **Subject request** | A faculty request to add a missing subject to the catalog. |
 | **Feedback period** | The date window in which students may submit feedback for a year and semester. |
 | **Question** | A rating prompt (1–5) shown on the feedback form. |

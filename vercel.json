@@ -2,6 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": "fastapi",
+  "buildCommand": "cd frontend && npm ci && npm run build",
+  "crons": [
+    {
+      "path": "/api/cron/audit-cleanup",
+      "schedule": "30 18 * * *"
+    }
+  ],
   "functions": {
     "api/index.py": {
       "maxDuration": 30

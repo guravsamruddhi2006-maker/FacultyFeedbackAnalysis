@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { GraduationCap, ShieldCheck, UserRound } from "lucide-react";
 import { AuthShell } from "@/components/Layout";
 import { Alert, Button, Field, Input, PasswordInput } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { normalizeUsn, validateUsn } from "@/lib/usn";
 import type { Role } from "@/lib/types";
 
 const roleLabels: Record<Role, string> = {
@@ -84,6 +85,7 @@ export function ForgotPasswordPage() {
     register,
     handleSubmit,
     setError: setFieldError,
+    clearErrors,
     formState: { errors },
   } = useForm<RequestForm>({ resolver: zodResolver(requestSchema) });
 
@@ -102,9 +104,26 @@ export function ForgotPasswordPage() {
   }, []);
 
   const onSubmit = async (values: RequestForm) => {
-    if (role === "student" && !values.recovery_email?.trim()) {
-      setFieldError("recovery_email", {
-        message: "Enter the recovery email saved on your student account.",
+    const recoveryEmail = values.recovery_email?.trim();
+    let identifier = values.identifier.trim();
+    if (role === "student") {
+      const result = validateUsn(values.identifier);
+      if (!result.ok) {
+        setFieldError("identifier", {
+          message: result.message,
+        });
+        return;
+      }
+      identifier = normalizeUsn(result.usn);
+      if (!recoveryEmail) {
+        setFieldError("recovery_email", {
+          message: "Enter the recovery email saved on your student account.",
+        });
+        return;
+      }
+    } else if (!emailPattern.test(identifier)) {
+      setFieldError("identifier", {
+        message: "Enter a valid email address.",
       });
       return;
     }
@@ -117,13 +136,27 @@ export function ForgotPasswordPage() {
           method: "POST",
           body: {
             role,
-            identifier: values.identifier.trim(),
-            recovery_email: role === "student" ? values.recovery_email?.trim() : null,
+            identifier,
+            recovery_email: role === "student" ? recoveryEmail : null,
           },
         },
       );
+      if (!response.email_configured) {
+        setAvailability((current) => ({
+          email_configured: false,
+          provider: current?.provider ?? "none",
+          token_minutes: current?.token_minutes ?? 30,
+        }));
+        setSent(false);
+        setError(
+          "Email delivery is not configured on this server, so recovery emails cannot be sent yet.",
+        );
+        return;
+      }
       setAvailability((current) =>
-        current ? { ...current, email_configured: response.email_configured } : current,
+        current
+          ? { ...current, email_configured: true }
+          : { email_configured: true, provider: "smtp", token_minutes: 30 },
       );
       setSent(true);
     } catch (err) {
@@ -146,6 +179,7 @@ export function ForgotPasswordPage() {
           setRole(next);
           setError(null);
           setSent(false);
+          clearErrors();
         }}
       />
 
@@ -153,8 +187,8 @@ export function ForgotPasswordPage() {
         <div className="mb-4">
           <Alert variant="warning">
             Email delivery is not configured on this server, so recovery emails cannot be sent yet.
-            An administrator must set <code>EMAIL_PROVIDER</code>, <code>EMAIL_FROM</code> and{" "}
-            <code>PASSWORD_RESET_URL_BASE</code>.
+            An administrator must configure <code>EMAIL_PROVIDER</code>, <code>EMAIL_FROM</code>,
+            the provider credentials and <code>PASSWORD_RESET_URL_BASE</code>.
           </Alert>
         </div>
       ) : null}
@@ -181,15 +215,24 @@ export function ForgotPasswordPage() {
           </Link>
         </div>
       ) : (
-        <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+        <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
           {error ? <Alert variant="error">{error}</Alert> : null}
+          {role === "student" ? (
+            <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Recovery links are sent to the recovery email saved on your student account. If
+              your account has no recovery email, ask an administrator to add one from Student
+              management.
+            </p>
+          ) : null}
           <Field
             label={role === "student" ? "USN" : "Email address"}
             htmlFor="reset-identifier"
             error={errors.identifier?.message}
+            hint={role === "student" ? "10 characters, for example 4UB26CS001." : undefined}
           >
             <Input
               id="reset-identifier"
+              type={role === "student" ? "text" : "email"}
               autoComplete={role === "student" ? "username" : "email"}
               placeholder={role === "student" ? "4UB26CS001" : "you@college.edu"}
               {...register("identifier")}
@@ -238,6 +281,7 @@ type ResetForm = z.infer<typeof resetSchema>;
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const token = params.get("token") ?? "";
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -247,6 +291,12 @@ export function ResetPasswordPage() {
     handleSubmit,
     formState: { errors },
   } = useForm<ResetForm>({ resolver: zodResolver(resetSchema) });
+
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => navigate("/login", { replace: true }), 4000);
+    return () => window.clearTimeout(timer);
+  }, [done, navigate]);
 
   const onSubmit = async (values: ResetForm) => {
     setSubmitting(true);
@@ -282,8 +332,10 @@ export function ResetPasswordPage() {
           <Alert variant="success">
             Your password has been reset. Sign in with your new password.
           </Alert>
+          <p className="text-sm text-slate-600">Redirecting to sign in…</p>
           <Link
             to="/login"
+            replace
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-[hsl(222_47%_14%)]"
           >
             Go to sign in
@@ -299,7 +351,7 @@ export function ResetPasswordPage() {
           </Link>
         </div>
       ) : (
-        <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+        <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
           {error ? (
             <Alert variant="error">
               <p>{error}</p>

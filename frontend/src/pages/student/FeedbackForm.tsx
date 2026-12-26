@@ -10,7 +10,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  Field,
   LoadingBlock,
   PageHeader,
   Textarea,
@@ -30,6 +29,7 @@ interface FormResponse {
     subject_code: string;
     subject_name: string;
     faculty_name: string;
+    section?: string | null;
     start_date?: string | null;
     end_date?: string | null;
     period_open: boolean;
@@ -146,7 +146,9 @@ export function FeedbackFormPage() {
 
       <PageHeader
         title={`${data.offering.subject_code} · ${data.offering.subject_name}`}
-        description={`Feedback for ${data.offering.faculty_name} · ${data.offering.academic_year}, semester ${data.offering.semester_number}`}
+        description={`Feedback for ${data.offering.faculty_name} · ${data.offering.academic_year}, semester ${data.offering.semester_number}${
+          data.offering.section ? ` · Section ${data.offering.section}` : ""
+        }`}
       />
 
       <Alert variant="info" title="Anonymous by design">
@@ -220,28 +222,25 @@ export function FeedbackFormPage() {
           </Card>
 
           <Card>
-            <CardHeader>
-              <CardTitle>Your comment</CardTitle>
-              <p className="text-sm text-slate-500">
+            <CardContent className="space-y-2">
+              <CardTitle id="comment-heading">Your comment</CardTitle>
+              <p id="comment-help" className="text-sm text-slate-500">
                 Be specific and constructive. Between 10 and 1000 characters.
               </p>
-            </CardHeader>
-            <CardContent>
-              <Field
-                label="What worked well, and what could be improved?"
-                htmlFor="comment"
-                hint={`${comment.trim().length}/1000 characters`}
-              >
-                <Textarea
-                  id="comment"
-                  rows={6}
-                  maxLength={1000}
-                  disabled={!editable}
-                  value={comment}
-                  onChange={(event) => setComment(event.target.value)}
-                  placeholder="Example: The lectures were clear and the examples helped me understand the topic. More revision sessions before exams would help."
-                />
-              </Field>
+              <Textarea
+                id="comment"
+                rows={6}
+                maxLength={1000}
+                disabled={!editable}
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                placeholder="Write your feedback here..."
+                aria-labelledby="comment-heading"
+                aria-describedby="comment-help comment-count"
+              />
+              <p id="comment-count" className="text-xs text-slate-500">
+                {comment.trim().length}/1000 characters
+              </p>
             </CardContent>
           </Card>
 

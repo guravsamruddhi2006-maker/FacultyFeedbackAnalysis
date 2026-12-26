@@ -126,7 +126,7 @@ Check:
 
 - <http://localhost:8000/health> → `{"status":"ok",...}`
 - <http://localhost:8000/health/db> → `{"status":"ok","database":"connected"}`
-- <http://localhost:8000/docs> → interactive API docs (development only)
+- <http://localhost:8000/docs> -> interactive API docs (development only; disabled with 404 in every other environment)
 
 If the backend cannot reach the database, see [19 — Troubleshooting](./19-troubleshooting.md).
 
@@ -157,23 +157,13 @@ npm run dev
 4. Create faculty accounts or let faculty self-register and approve them.
 5. Add subjects/selections and open a feedback period.
 
-The setup endpoint only works while no administrator exists.
+The setup endpoint only works while no administrator exists. Never leave an admin-less **production** deployment publicly reachable: create the first admin via the operator CLI or keep the deployment behind Deployment Protection/IP allowlist until `/setup` is complete. See [17 — Deployment §17.7](./17-deployment.md#177-first-production-administrator).
 
-## 16.9 Run with Docker (optional)
+## 16.9 Docker Compose (not supported for this release)
 
-If you prefer containers:
+Docker Compose files are present in the repository for local experimentation only. **Docker is not a supported deployment path for this release.** Known defects are documented in [17 — Deployment §17.10](./17-deployment.md#1710-docker-compose-not-supported-for-this-release): the frontend image does not copy `frontend/nginx.conf` (so `/api` proxying and SPA deep-link fallback are missing), the database service does not mount `database/schema.sql`/`seed.sql`, the stack publishes backend/frontend ports, and it retains insecure default database credentials.
 
-```powershell
-docker compose up --build
-```
-
-| Service | URL |
-|---------|-----|
-| Frontend (Nginx) | <http://localhost:5173> |
-| Backend | <http://localhost:8000> |
-| PostgreSQL | `localhost:5432` (internal to compose network) |
-
-The compose file uses development-style credentials (`postgres`/`postgres`, `JWT_SECRET_KEY: change-me-in-production`). **Do not use those values in production.** See [17 — Deployment](./17-deployment.md).
+`docker-compose.yml` now requires `JWT_SECRET_KEY` via `${JWT_SECRET_KEY:?...}` (it no longer hardcodes `change-me-in-production`), so `docker compose up --build` fails fast if that variable is unset. Do not rely on this path for deployment. Use the PostgreSQL + direct backend/frontend setup in §16.4–§16.8, or the Vercel + Neon path in [17 — Deployment](./17-deployment.md).
 
 ## 16.10 Verify the installation
 

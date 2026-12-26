@@ -68,10 +68,11 @@ Do not print passwords.
 Check, in order:
 
 1. **Faculty approved?** `status = 'approved'`.
-2. **Active selection?** A `faculty_subject_selections` row with `is_active = TRUE` for the same subject, year and semester.
+2. **Active selection?** A `faculty_subject_selections` row with `is_active = TRUE` for the same subject, year, semester and the student's section.
 3. **Offering exists?** Adding a selection creates it.
 4. **Period exists and is open?** `feedback_periods` for that year + semester, with `now` between the dates.
 5. **Right filters?** The student must select the matching year and semester.
+6. **Student section verified?** `students.section` must be `A` or `B`. A `NULL` section is not treated as Section A; an administrator must set it.
 
 If the offering shows `closed`, the period is missing or ended.
 
@@ -148,7 +149,7 @@ If a temporary file such as `C:\Users\<you>\.facultyinsight-admin-recovery.txt` 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `500` on first request after idle | Neon cold start / DB waking | Retry; check `/health/db` |
-| `/docs` is 404 in production | Intended | Use development for docs |
+| `/docs` is 404 outside development | Intended; non-development and deployed Vercel runtimes fail closed | Use local development (`APP_ENV=development`) for docs |
 | Function timeout | Heavy report or slow DB | Narrow the request |
 | Old frontend after deploy | CDN cache | Hard refresh / redeploy |
 | Env var not applied | Set for the wrong environment | Set it for Production and redeploy |

@@ -33,9 +33,10 @@ TEST_PASSWORD = "Test@12345"
 TEST_PASSWORD_HASH = hash_password(TEST_PASSWORD)
 
 TRUNCATE_ORDER = (
-    "password_reset_tokens, audit_logs, feedback_answer, feedback, feedback_periods, "
+    "faculty_performance_reports, audit_cleanup_runs, password_reset_tokens, audit_logs, "
+    "feedback_answer, feedback, feedback_periods, completion_history, "
     "feedback_questions, course_offerings, student_enrollments, faculty_subject_selections, "
-    "subject_requests, students, faculty, admins, subjects, academic_years, semesters, departments"
+    "subject_requests, students, faculty, former_faculty, admins, subjects, academic_years, semesters, departments"
 )
 
 
@@ -181,12 +182,20 @@ def data(db: psycopg.Connection) -> dict[str, Any]:
                 faculty[key] = cur.fetchone()["faculty_id"]
 
             cur.execute(
-                "INSERT INTO students (student_id, name, department_id, password_hash) VALUES (%s, %s, %s, %s)",
-                ("4UB26CS001", "Test Student", department_id, TEST_PASSWORD_HASH),
+                """
+                INSERT INTO students
+                    (student_id, name, department_id, password_hash, section)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                ("4UB26CS001", "Test Student", department_id, TEST_PASSWORD_HASH, "A"),
             )
             cur.execute(
-                "INSERT INTO students (student_id, name, department_id, password_hash) VALUES (%s, %s, %s, %s)",
-                ("4UB26CS002", "Second Student", department_id, TEST_PASSWORD_HASH),
+                """
+                INSERT INTO students
+                    (student_id, name, department_id, password_hash, section)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                ("4UB26CS002", "Second Student", department_id, TEST_PASSWORD_HASH, "A"),
             )
 
             cur.execute(
@@ -207,19 +216,21 @@ def data(db: psycopg.Connection) -> dict[str, Any]:
             ):
                 cur.execute(
                     """
-                    INSERT INTO course_offerings (academic_year, semester_number, subject_code, faculty_id)
-                    VALUES (%s, %s, %s, %s) RETURNING offering_id
+                    INSERT INTO course_offerings
+                        (academic_year, semester_number, subject_code, faculty_id, section)
+                    VALUES (%s, %s, %s, %s, %s) RETURNING offering_id
                     """,
-                    ("2026-27", 5, subject, faculty[faculty_key]),
+                    ("2026-27", 5, subject, faculty[faculty_key], "A"),
                 )
                 offerings[key] = cur.fetchone()["offering_id"]
                 cur.execute(
                     """
                     INSERT INTO faculty_subject_selections
-                        (faculty_id, subject_code, academic_year, semester_number, is_active)
-                    VALUES (%s, %s, %s, %s, TRUE) RETURNING selection_id
+                        (faculty_id, subject_code, academic_year, semester_number,
+                         section, is_active)
+                    VALUES (%s, %s, %s, %s, %s, TRUE) RETURNING selection_id
                     """,
-                    (faculty[faculty_key], subject, "2026-27", 5),
+                    (faculty[faculty_key], subject, "2026-27", 5, "A"),
                 )
                 selections[key] = cur.fetchone()["selection_id"]
 
@@ -303,6 +314,11 @@ def faculty_b_headers(data: dict[str, Any]) -> dict[str, str]:
 @pytest.fixture()
 def student_headers(data: dict[str, Any]) -> dict[str, str]:
     return bearer(data["student_id"], "student")
+
+
+@pytest.fixture()
+def second_student_headers(data: dict[str, Any]) -> dict[str, str]:
+    return bearer(data["second_student_id"], "student")
 
 
 def ratings(data: dict[str, Any], score: int) -> list[dict[str, int]]:

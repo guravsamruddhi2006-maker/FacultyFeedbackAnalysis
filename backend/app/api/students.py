@@ -9,6 +9,7 @@ from psycopg.errors import UniqueViolation
 
 from app.core.deps import Principal, student_required
 from app.core.security import verify_password, hash_password, validate_password_strength
+from app.core.sections import normalize_section
 from app.db import get_db
 from app.schemas.auth import ChangePassword
 from app.schemas.common import MessageResponse
@@ -28,6 +29,7 @@ ACTIVE_SELECTION_JOIN = """
      AND fss.academic_year = co.academic_year
      AND fss.semester_number = co.semester_number
      AND fss.is_active = TRUE
+     AND (fss.section IS NULL OR co.section IS NULL OR fss.section = co.section)
 """
 
 
@@ -38,12 +40,112 @@ def _comment(comment: str) -> str:
     return cleaned
 
 
+def _student_section(conn: Connection, student_id: str) -> str | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT section FROM students WHERE student_id = %s", (student_id,))
+        row = cur.fetchone()
+    return normalize_section(row["section"]) if row else None
+
+
+def _assert_section_access(conn: Connection, student_id: str, offering: dict) -> None:
+    """Reject a cross-section offering when both sections are known.
+
+    Legacy NULL sections remain visible until an administrator verifies them;
+    NULL is never treated as section A.
+    """
+    student_section = _student_section(conn, student_id)
+    offering_section = normalize_section(offering.get("section"))
+    if student_section and offering_section and student_section != offering_section:
+        raise HTTPException(
+            status_code=403,
+            detail="This offering belongs to a different section. Only your own section is available.",
+        )
+
+
+def _assert_can_submit(conn: Connection, student_id: str, offering: dict) -> None:
+    """Verify the student's section and enrollment before accepting feedback.
+
+    The assignment (offering), academic year and semester are already part of
+    the offering lookup. Here we additionally reject cross-section submissions
+    when both sections are known.
+
+    Roster verification is enforced as soon as a verified roster exists for the
+    scope. If no roster has been entered yet, legacy submissions keep working so
+    existing accounts are not locked out before an administrator imports the
+    class list. NULL sections are never treated as section A; they stay
+    unclassified until an administrator explicitly assigns one.
+    """
+    _assert_section_access(conn, student_id, offering)
+    offering_section = normalize_section(offering.get("section"))
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*)::int AS roster_count
+            FROM student_enrollments
+            WHERE subject_code = %s
+              AND academic_year = %s
+              AND semester_number = %s
+              AND (%s::varchar IS NULL OR section IS NULL OR section = %s)
+            """,
+            (
+                offering["subject_code"],
+                offering["academic_year"],
+                offering["semester_number"],
+                offering_section,
+                offering_section,
+            ),
+        )
+        roster_count = cur.fetchone()["roster_count"]
+
+        cur.execute(
+            """
+            SELECT se.section
+            FROM student_enrollments se
+            WHERE se.student_id = %s
+              AND se.subject_code = %s
+              AND se.academic_year = %s
+              AND se.semester_number = %s
+              AND (se.section IS NULL OR %s::varchar IS NULL OR se.section = %s::varchar)
+            """,
+            (
+                student_id,
+                offering["subject_code"],
+                offering["academic_year"],
+                offering["semester_number"],
+                offering_section,
+                offering_section,
+            ),
+        )
+        enrollment = cur.fetchone()
+
+    if enrollment is None:
+        if roster_count == 0:
+            # No verified roster exists for this scope yet: preserve legacy
+            # behaviour instead of blocking every existing student.
+            return
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "You are not on the verified class roster for this subject, "
+                "academic year, semester and section. Ask an administrator to enroll you before submitting feedback."
+            ),
+        )
+    if offering_section:
+        enrolled_section = normalize_section(enrollment["section"])
+        if enrolled_section and enrolled_section != offering_section:
+            raise HTTPException(
+                status_code=403,
+                detail="Your verified enrollment belongs to a different section than this offering.",
+            )
+
+
 def _offering_and_period(conn: Connection, offering_id: int, *, allow_closed: bool = False) -> dict:
     with conn.cursor() as cur:
         cur.execute(
             f"""
             SELECT co.offering_id, co.academic_year, co.semester_number, co.subject_code,
-                   co.faculty_id, s.subject_name, f.name AS faculty_name,
+                   co.section, co.faculty_id, s.subject_name, f.name AS faculty_name,
                    fp.start_date, fp.end_date,
                    (fp.academic_year IS NOT NULL AND CURRENT_TIMESTAMP BETWEEN fp.start_date AND fp.end_date) AS period_open
             FROM course_offerings co
@@ -98,8 +200,9 @@ def _feedback_payload(conn: Connection, feedback_id: int, student_id: str) -> di
         cur.execute(
             """
             SELECT fb.feedback_id, fb.offering_id, fb.comment, fb.submitted_at, fb.updated_at,
-                   co.academic_year, co.semester_number, co.subject_code, s.subject_name,
-                   f.name AS faculty_name,
+                   co.academic_year, co.semester_number, co.subject_code, co.section,
+                   s.subject_name,
+                   COALESCE(f.name, ff.label, 'Former faculty member') AS faculty_name,
                    COALESCE(
                      (fp.academic_year IS NOT NULL AND CURRENT_TIMESTAMP BETWEEN fp.start_date AND fp.end_date),
                      FALSE
@@ -107,7 +210,8 @@ def _feedback_payload(conn: Connection, feedback_id: int, student_id: str) -> di
             FROM feedback fb
             JOIN course_offerings co ON co.offering_id = fb.offering_id
             JOIN subjects s ON s.subject_code = co.subject_code
-            JOIN faculty f ON f.faculty_id = co.faculty_id
+            LEFT JOIN faculty f ON f.faculty_id = co.faculty_id
+            LEFT JOIN former_faculty ff ON ff.former_faculty_id = co.former_faculty_id
             LEFT JOIN feedback_periods fp
               ON fp.academic_year = co.academic_year AND fp.semester_number = co.semester_number
             WHERE fb.feedback_id = %s AND fb.student_id = %s
@@ -140,7 +244,8 @@ def student_profile(
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT s.student_id, s.name, s.department_id, d.name AS department_name, s.created_at
+            SELECT s.student_id, s.name, s.section, s.department_id,
+                   d.name AS department_name, s.created_at
             FROM students s JOIN departments d ON d.id = s.department_id
             WHERE s.student_id = %s
             """,
@@ -161,6 +266,11 @@ def student_dashboard(
     conn: Connection = Depends(get_db),
 ):
     with conn.cursor() as cur:
+        # The section always comes from the database, never from the request, so
+        # a signed-in student cannot widen their scope by editing a query.
+        cur.execute("SELECT section FROM students WHERE student_id = %s", (current_user.id,))
+        section_row = cur.fetchone()
+        student_section = normalize_section(section_row["section"]) if section_row else None
         # Dropdown options are fixed reference data, never derived from
         # offerings or faculty selections. Both academic years and all eight
         # semesters stay selectable even when they contain no offerings.
@@ -180,9 +290,11 @@ def student_dashboard(
                   {ACTIVE_SELECTION_JOIN}
                   JOIN faculty f ON f.faculty_id = co.faculty_id AND f.status = 'approved'
                   WHERE co.academic_year = fp.academic_year
+                    AND (%s::varchar IS NULL OR co.section IS NULL OR co.section = %s)
               )
             ORDER BY fp.academic_year DESC
-            """
+            """,
+            (student_section, student_section),
         )
         open_years = [row["academic_year"] for row in cur.fetchall()]
         cur.execute(
@@ -191,8 +303,10 @@ def student_dashboard(
             FROM course_offerings co
             {ACTIVE_SELECTION_JOIN}
             JOIN faculty f ON f.faculty_id = co.faculty_id AND f.status = 'approved'
+            WHERE (%s::varchar IS NULL OR co.section IS NULL OR co.section = %s)
             ORDER BY co.academic_year DESC
-            """
+            """,
+            (student_section, student_section),
         )
         offering_years = [row["academic_year"] for row in cur.fetchall()]
         if academic_year:
@@ -234,7 +348,7 @@ def student_dashboard(
             cur.execute(
                 f"""
                 SELECT co.offering_id, co.academic_year, co.semester_number, co.subject_code,
-                       s.subject_name, co.faculty_id, f.name AS faculty_name,
+                       co.section, s.subject_name, co.faculty_id, f.name AS faculty_name,
                        fp.start_date, fp.end_date,
                        COALESCE(fp.academic_year IS NOT NULL AND CURRENT_TIMESTAMP BETWEEN fp.start_date AND fp.end_date, FALSE) AS period_open,
                        fb.feedback_id, fb.submitted_at
@@ -247,9 +361,16 @@ def student_dashboard(
                 LEFT JOIN feedback fb
                   ON fb.offering_id = co.offering_id AND fb.student_id = %s
                 WHERE co.academic_year = %s AND co.semester_number = %s
-                ORDER BY co.subject_code, f.name
+                  AND (%s::varchar IS NULL OR co.section IS NULL OR co.section = %s)
+                ORDER BY co.section NULLS FIRST, co.subject_code, f.name
                 """,
-                (current_user.id, selected_year, selected_semester),
+                (
+                    current_user.id,
+                    selected_year,
+                    selected_semester,
+                    student_section,
+                    student_section,
+                ),
             )
             offerings = list(cur.fetchall())
             for offering in offerings:
@@ -264,7 +385,11 @@ def student_dashboard(
     pending = sum(1 for item in offerings if item["status"] == "pending")
     closed = sum(1 for item in offerings if item["status"] == "closed")
     return {
-        "student": {"student_id": current_user.id, "name": current_user.name},
+        "student": {
+            "student_id": current_user.id,
+            "name": current_user.name,
+            "section": student_section,
+        },
         "filter_options": {"academic_years": years, "semesters": semesters, "periods": periods},
         "selected": {"academic_year": selected_year, "semester_number": selected_semester},
         "offerings": offerings,
@@ -279,6 +404,7 @@ def get_feedback_form(
     conn: Connection = Depends(get_db),
 ):
     offering = _offering_and_period(conn, offering_id, allow_closed=True)
+    _assert_section_access(conn, current_user.id, offering)
     questions = _active_questions(conn)
     with conn.cursor() as cur:
         cur.execute(
@@ -307,6 +433,7 @@ def submit_feedback(
 ):
     comment = _comment(payload.comment)
     offering = _offering_and_period(conn, payload.offering_id)
+    _assert_can_submit(conn, current_user.id, offering)
     _validate_ratings(conn, payload.ratings)
     try:
         with conn.transaction():
@@ -360,6 +487,7 @@ def update_feedback(
     if existing is None:
         raise HTTPException(status_code=404, detail="Feedback submission not found.")
     offering = _offering_and_period(conn, existing["offering_id"])
+    _assert_can_submit(conn, current_user.id, offering)
     _validate_ratings(conn, payload.ratings)
     with conn.transaction():
         with conn.cursor() as cur:

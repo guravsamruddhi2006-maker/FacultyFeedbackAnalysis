@@ -114,7 +114,7 @@ Neon PostgreSQL 18
 - `api/index.py` adds `backend/` to `sys.path` and imports `app.main:app`. Application code is unchanged.
 - `vercel.json` sets `framework: fastapi` and the function's `maxDuration` to 30 seconds.
 - When `frontend/dist` is present, FastAPI serves it with SPA fallback, so deep links such as `/faculty/subjects` work after a refresh.
-- When `APP_ENV=production`, `/docs`, `/redoc` and `/openapi.json` are disabled.
+- `/docs`, `/redoc` and `/openapi.json` are available only when the effective `APP_ENV` is `development`; all other environments return `404`, and Vercel production/preview runtimes fail closed even if `APP_ENV` is unset.
 
 ### Local development
 
@@ -126,7 +126,7 @@ Vite dev server :5173  ──proxy /api──►  Uvicorn :8000  ──►  loca
 
 ### Docker Compose
 
-`docker-compose.yml` runs three services: PostgreSQL, the backend container (Uvicorn) and the frontend container (Nginx). Nginx serves the built SPA and proxies `/api/` to the backend container. See [17 — Deployment](./17-deployment.md).
+`docker-compose.yml` defines three local-experimentation services: PostgreSQL, the backend container (Uvicorn) and the frontend container (Nginx). **Docker is not a supported deployment path for this release.** The current frontend image does not copy `frontend/nginx.conf`, so it lacks the intended `/api/` proxy and SPA deep-link fallback; the database service also does not mount schema/seed files. See [17 — Deployment §17.10](./17-deployment.md#1710-docker-compose-not-supported-for-this-release) for defects and the unsupported-path status.
 
 ## 2.7 Design decisions and trade-offs
 

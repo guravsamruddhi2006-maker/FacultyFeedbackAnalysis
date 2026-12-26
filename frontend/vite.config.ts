@@ -21,5 +21,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     exclude: ["**/e2e/**", "**/node_modules/**", "**/dist/**"],
+    // Each test file starts its own jsdom environment (~8s CPU). Running all
+    // files at full CPU parallelism starves real-timer tests and causes false
+    // findBy*/test-timeout failures; cap workers to keep the suite deterministic.
+    maxWorkers: 4,
   },
 });

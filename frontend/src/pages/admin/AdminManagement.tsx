@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Download, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 
 import {
   Alert,
@@ -13,6 +13,7 @@ import {
   Field,
   Input,
   LoadingBlock,
+  Modal,
   PageHeader,
   PasswordInput,
   Select,
@@ -24,7 +25,18 @@ import {
 import { useToast } from "@/context/ToastContext";
 import { useApi } from "@/hooks/useApi";
 import { api, ApiError } from "@/lib/api";
-import type { Department, FacultyMember, FeedbackPeriod, Question, StudentRow, Subject, SubjectRequest } from "@/lib/types";
+import { validateUsn } from "@/lib/usn";
+import type {
+  Department,
+  FacultyMember,
+  FeedbackPeriod,
+  LifecycleDeletionResult,
+  Question,
+  StudentDeletionImpact,
+  StudentRow,
+  Subject,
+  SubjectRequest,
+} from "@/lib/types";
 
 type AdminSection = "faculty" | "students" | "catalog" | "admins" | "audit";
 
@@ -175,6 +187,7 @@ function StudentManagement() {
   const studentDetails = useApi<{
     student_id: string;
     name: string;
+    section: string | null;
     department_name: string;
     submissions: Array<{
       feedback_id: number;
@@ -188,20 +201,41 @@ function StudentManagement() {
     audit_notice: string;
   }>(selectedStudent ? `/admin/students/${encodeURIComponent(selectedStudent)}` : null);
   const { run, saving } = useAdminAction();
+  const { notify } = useToast();
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StudentRow | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deleteExportId, setDeleteExportId] = useState<string | null>(null);
+  const [deleteExportBusy, setDeleteExportBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletionImpact = useApi<StudentDeletionImpact>(
+    deleteTarget
+      ? `/admin/students/${encodeURIComponent(deleteTarget.student_id)}/deletion-impact`
+      : null,
+  );
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const usnResult = validateUsn(String(form.get("student_id") ?? ""));
+    if (!usnResult.ok) {
+      setCreateError(usnResult.message);
+      return;
+    }
+    setCreateError(null);
     const ok = await run(
       () => api("/admin/students", {
         method: "POST",
         body: {
-          student_id: form.get("student_id"),
+          student_id: usnResult.usn,
           name: form.get("name"),
           department_id: Number(form.get("department_id")),
+          section: form.get("section") || null,
           password: form.get("password"),
           recovery_email: form.get("recovery_email") || null,
         },
@@ -225,6 +259,7 @@ function StudentManagement() {
         body: {
           name: form.get("name"),
           department_id: Number(form.get("department_id")),
+          section: form.get("section") || null,
           recovery_email: form.get("recovery_email") || null,
         },
       }),
@@ -237,7 +272,9 @@ function StudentManagement() {
   };
 
   const filtered = (students.data?.items ?? []).filter((item) =>
-    `${item.name} ${item.student_id} ${item.department_name ?? ""}`.toLowerCase().includes(search.toLowerCase()),
+    `${item.name} ${item.student_id} ${item.department_name ?? ""} ${item.section ?? ""}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
   );
 
   const toggleActive = async (item: StudentRow) => {
@@ -264,6 +301,136 @@ function StudentManagement() {
     }
   };
 
+  const openPermanentDelete = (item: StudentRow) => {
+    setDeleteTarget(item);
+    setDeleteReason("");
+    setDeleteConfirmation("");
+    setDeleteExportId(null);
+    setDeleteError(null);
+  };
+
+  const closePermanentDelete = () => {
+    if (deleteBusy || deleteExportBusy) return;
+    setDeleteTarget(null);
+    setDeleteReason("");
+    setDeleteConfirmation("");
+    setDeleteExportId(null);
+    setDeleteError(null);
+  };
+
+  const deleteImpactData =
+    deletionImpact.data?.student_id === deleteTarget?.student_id ? deletionImpact.data : null;
+
+  const downloadDeleteExport = async () => {
+    if (!deleteTarget) return;
+    setDeleteExportBusy(true);
+    setDeleteError(null);
+    try {
+      const response = await api<Response>(
+        `/admin/lifecycle/students/${encodeURIComponent(deleteTarget.student_id)}/export`,
+        { raw: true },
+      );
+      const text = await response.text();
+      const payload = JSON.parse(text) as { export_id?: string };
+      if (!payload.export_id) {
+        throw new Error("The export did not return an identifier.");
+      }
+      const disposition = response.headers.get("content-disposition") || "";
+      const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const filename = match
+        ? decodeURIComponent(match[1])
+        : `lifecycle-student-${deleteTarget.student_id}.json`;
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        const blob = new Blob([text], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+      }
+      setDeleteExportId(payload.export_id);
+      notify(
+        `Backup export downloaded for ${deleteTarget.name}. Keep the file secure — it contains personal data.`,
+        "success",
+      );
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : "The backup export could not be completed.";
+      setDeleteError(message);
+      notify(message, "error");
+    } finally {
+      setDeleteExportBusy(false);
+    }
+  };
+
+  const submitPermanentDelete = async () => {
+    if (!deleteTarget) return;
+    if (!deleteImpactData?.can_delete) {
+      setDeleteError("Permanent deletion is currently blocked for this student.");
+      return;
+    }
+    if (!deleteExportId) {
+      setDeleteError("Download the backup export before permanently deleting.");
+      return;
+    }
+    if (deleteReason.trim().length < 5) {
+      setDeleteError("Enter a deletion reason of at least 5 characters.");
+      return;
+    }
+    if (deleteConfirmation.trim().toUpperCase() !== deleteTarget.student_id.trim().toUpperCase()) {
+      setDeleteError("Type the exact student USN to confirm deletion.");
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const result = await api<LifecycleDeletionResult>(
+        `/admin/students/${encodeURIComponent(deleteTarget.student_id)}`,
+        {
+          method: "DELETE",
+          body: {
+            export_id: deleteExportId,
+            confirmation: deleteConfirmation.trim(),
+            reason: deleteReason.trim(),
+            acknowledge_history: true,
+          },
+        },
+      );
+      notify(result.message, "success");
+      setEditingStudent((current) =>
+        current?.student_id === deleteTarget.student_id ? null : current,
+      );
+      setSelectedStudent((current) =>
+        current === deleteTarget.student_id ? null : current,
+      );
+      setDeleteTarget(null);
+      setDeleteReason("");
+      setDeleteConfirmation("");
+      setDeleteExportId(null);
+      students.reload();
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : "Permanent deletion could not be completed.";
+      setDeleteError(message);
+      notify(message, "error");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const deleteConfirmationMatches =
+    Boolean(deleteTarget) &&
+    deleteConfirmation.trim().toUpperCase() ===
+      deleteTarget!.student_id.trim().toUpperCase();
+  const canConfirmDelete =
+    Boolean(deleteImpactData?.can_delete) &&
+    Boolean(deleteExportId) &&
+    deleteReason.trim().length >= 5 &&
+    deleteConfirmationMatches;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -283,7 +450,10 @@ function StudentManagement() {
           ) : studentDetails.data ? (
             <div className="space-y-4">
               <Alert variant="warning">{studentDetails.data.audit_notice} This view contains submission metadata only, not feedback text or ratings.</Alert>
-              <p className="text-sm text-slate-600">{studentDetails.data.student_id} · {studentDetails.data.department_name}</p>
+              <p className="text-sm text-slate-600">
+                {studentDetails.data.student_id} · {studentDetails.data.department_name} ·{" "}
+                {studentDetails.data.section ? `Section ${studentDetails.data.section}` : "Section not assigned"}
+              </p>
               {studentDetails.data.submissions.length ? (
                 <Table>
                   <thead><tr><Th>Subject</Th><Th>Faculty</Th><Th>Academic year</Th><Th>Submitted</Th></tr></thead>
@@ -304,7 +474,22 @@ function StudentManagement() {
       {showCreate ? (
         <SectionCard title="Create student account">
           <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
-            <Field label="Student ID / USN" htmlFor="student-id"><Input id="student-id" name="student_id" required minLength={6} /></Field>
+            <Field
+              label="Student ID / USN"
+              htmlFor="student-id"
+              error={createError ?? undefined}
+              hint="10 characters, for example 4UB26CS001."
+            >
+              <Input
+                id="student-id"
+                name="student_id"
+                placeholder="4UB26CS001"
+                autoComplete="off"
+                onChange={() => {
+                  if (createError) setCreateError(null);
+                }}
+              />
+            </Field>
             <Field label="Full name" htmlFor="student-name"><Input id="student-name" name="name" required minLength={2} /></Field>
             <Field label="Department" htmlFor="student-department">
               <Select id="student-department" name="department_id" required defaultValue="">
@@ -312,6 +497,13 @@ function StudentManagement() {
                 {(departments.data ?? []).map((department) => (
                   <option value={department.id} key={department.id}>{department.name}</option>
                 ))}
+              </Select>
+            </Field>
+            <Field label="Section" htmlFor="student-section" hint="Required for section-specific feedback.">
+              <Select id="student-section" name="section" required defaultValue="">
+                <option value="" disabled>Select section</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
               </Select>
             </Field>
             <Field label="Temporary password" htmlFor="student-password"><PasswordInput id="student-password" name="password" required minLength={8} /></Field>
@@ -333,6 +525,13 @@ function StudentManagement() {
                 ))}
               </Select>
             </Field>
+            <Field label="Section" htmlFor="edit-student-section" hint="Changing the section affects which offerings this student sees.">
+              <Select id="edit-student-section" name="section" required defaultValue={editingStudent.section ?? ""}>
+                <option value="" disabled>Select section</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
+              </Select>
+            </Field>
             <Field label="Recovery email (optional)" htmlFor="edit-student-recovery-email" hint="Used only for password recovery.">
               <Input id="edit-student-recovery-email" name="recovery_email" type="email" defaultValue={editingStudent.recovery_email ?? ""} placeholder="student@example.com" />
             </Field>
@@ -344,7 +543,7 @@ function StudentManagement() {
         <div className="mb-4 max-w-sm"><Input aria-label="Search students" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search student ID, name or department" /></div>
         {students.loading ? <LoadingBlock label="Loading students…" /> : filtered.length ? (
           <Table>
-            <thead><tr><Th>Student ID</Th><Th>Name</Th><Th>Department</Th><Th>Submissions</Th><Th className="text-right">Actions</Th></tr></thead>
+            <thead><tr><Th>Student ID</Th><Th>Name</Th><Th>Department</Th><Th>Section</Th><Th>Submissions</Th><Th className="text-right">Actions</Th></tr></thead>
             <tbody>{filtered.map((item) => (
               <tr key={item.student_id}>
                 <Td>{item.student_id}</Td>
@@ -354,13 +553,163 @@ function StudentManagement() {
                     {item.is_active === false ? <Badge variant="warning">Archived</Badge> : null}
                   </div>
                 </Td>
-                <Td>{item.department_name}</Td><Td>{item.feedback_count ?? 0}</Td>
-                <Td><div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setEditingStudent(item)} icon={<Pencil className="h-3.5 w-3.5" />}>Edit</Button><Button size="sm" variant="outline" onClick={() => setSelectedStudent(item.student_id)}>View submissions</Button><Button size="sm" variant={item.is_active === false ? "secondary" : "outline"} onClick={() => toggleActive(item)}>{item.is_active === false ? "Restore" : "Archive"}</Button></div></Td>
+                <Td>{item.department_name}</Td>
+                <Td>
+                  {item.section ? (
+                    <Badge variant="info">Section {item.section}</Badge>
+                  ) : (
+                    <Badge variant="warning">Not assigned</Badge>
+                  )}
+                </Td>
+                <Td>{item.feedback_count ?? 0}</Td>
+                <Td><div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setEditingStudent(item)} icon={<Pencil className="h-3.5 w-3.5" />}>Edit</Button><Button size="sm" variant="outline" onClick={() => setSelectedStudent(item.student_id)}>View submissions</Button><Button size="sm" variant={item.is_active === false ? "secondary" : "outline"} onClick={() => toggleActive(item)}>{item.is_active === false ? "Restore" : "Archive"}</Button><Button size="sm" variant="destructive" onClick={() => openPermanentDelete(item)} icon={<Trash2 className="h-3.5 w-3.5" />}>Delete Permanently</Button></div></Td>
               </tr>
             ))}</tbody>
           </Table>
         ) : <EmptyState title="No students found" description="Try another search or create a student account." />}
       </SectionCard>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="Delete student permanently"
+        description="Permanent deletion cannot be undone. Review exactly what is removed and preserved before confirming."
+        onClose={closePermanentDelete}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={closePermanentDelete}
+              disabled={deleteBusy || deleteExportBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              loading={deleteBusy}
+              disabled={!canConfirmDelete || deleteExportBusy}
+              icon={<ShieldCheck className="h-4 w-4" />}
+              onClick={() => void submitPermanentDelete()}
+            >
+              Permanently Delete
+            </Button>
+          </>
+        }
+      >
+        {deleteTarget ? (
+          <div className="space-y-4">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm">
+              <p className="font-semibold text-red-900">
+                {deleteImpactData?.name ?? deleteTarget.name}
+              </p>
+              <p className="text-red-800">USN: {deleteTarget.student_id}</p>
+              <p className="text-red-800">
+                {deleteImpactData?.department_name ?? deleteTarget.department_name ?? "Department unavailable"}
+              </p>
+              <p className="text-red-800">
+                {deleteImpactData?.section ?? deleteTarget.section
+                  ? `Section ${deleteImpactData?.section ?? deleteTarget.section}`
+                  : "Section not assigned"}
+                {deleteImpactData?.latest_enrollment
+                  ? ` · Latest enrollment: ${deleteImpactData.latest_enrollment.academic_year} semester ${deleteImpactData.latest_enrollment.semester_number}`
+                  : ""}
+              </p>
+            </div>
+
+            {deletionImpact.loading && !deleteImpactData ? (
+              <LoadingBlock label="Checking dependent records and deletion safety…" />
+            ) : deletionImpact.error ? (
+              <Alert variant="error">{deletionImpact.error}</Alert>
+            ) : deleteImpactData ? (
+              <>
+                {deleteImpactData.blockers.length ? (
+                  <Alert variant="warning" title="Permanent deletion is currently blocked">
+                    <ul className="list-disc space-y-1 pl-5">
+                      {deleteImpactData.blockers.map((blocker) => (
+                        <li key={blocker.code}>{blocker.message}</li>
+                      ))}
+                    </ul>
+                  </Alert>
+                ) : null}
+
+                <Alert variant="warning" title="This action cannot be undone">
+                  {deleteImpactData.deletion_notice}
+                </Alert>
+
+                <Alert variant="info" title="What happens to historical feedback">
+                  {deleteImpactData.counts.feedback} feedback submission(s) and{" "}
+                  {deleteImpactData.counts.answers} rating answer(s) are preserved for
+                  reporting and analytics without any link to the deleted student account.
+                  Verbatim comments and historical context are kept and may still identify a
+                  person. Unrelated audit history is preserved and a non-identifying deletion
+                  event is recorded.
+                </Alert>
+
+                <div className="grid gap-2 text-sm sm:grid-cols-2">
+                  <div className="rounded-md border p-2">
+                    <p className="text-xs uppercase tracking-wide text-slate-500">Will be deleted</p>
+                    <p>Student account and profile · {deleteImpactData.counts.enrollments} roster entr{deleteImpactData.counts.enrollments === 1 ? "y" : "ies"} · {deleteImpactData.counts.password_reset_tokens} reset token(s)</p>
+                  </div>
+                  <div className="rounded-md border p-2">
+                    <p className="text-xs uppercase tracking-wide text-slate-500">Preserved history</p>
+                    <p>{deleteImpactData.counts.feedback} feedback · {deleteImpactData.counts.answers} ratings · anonymous completion totals</p>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="text-sm font-medium text-slate-800">1. Download a backup export (required)</p>
+                  <p className="text-xs text-slate-500">
+                    A recent successful export by your administrator account is required before
+                    permanent deletion. The export contains personal data; store it securely.
+                  </p>
+                  <Button
+                    variant="outline"
+                    icon={<Download className="h-4 w-4" />}
+                    loading={deleteExportBusy}
+                    disabled={!deleteImpactData.can_delete || deleteExportBusy || deleteBusy}
+                    onClick={() => void downloadDeleteExport()}
+                  >
+                    {deleteExportId ? "Download backup export again" : "Download backup export"}
+                  </Button>
+                  {deleteExportId ? (
+                    <Alert variant="success">
+                      Export verified. You can permanently delete within{" "}
+                      {deleteImpactData.export_window_minutes} minutes.
+                    </Alert>
+                  ) : null}
+                </div>
+
+                <Field
+                  label="Deletion reason"
+                  htmlFor="delete-student-reason"
+                  hint="Required (at least 5 characters). Recorded in the non-identifying cleanup audit log; known identifiers are redacted."
+                >
+                  <Textarea
+                    id="delete-student-reason"
+                    value={deleteReason}
+                    onChange={(event) => setDeleteReason(event.target.value)}
+                    placeholder="For example: incorrect/duplicate account created by mistake"
+                  />
+                </Field>
+
+                <Field
+                  label={`Type ${deleteTarget.student_id} to confirm permanent deletion`}
+                  htmlFor="delete-student-confirmation"
+                  hint="The typed USN must match this student exactly."
+                >
+                  <Input
+                    id="delete-student-confirmation"
+                    value={deleteConfirmation}
+                    onChange={(event) => setDeleteConfirmation(event.target.value)}
+                    autoComplete="off"
+                  />
+                </Field>
+
+                {deleteError ? <Alert variant="error">{deleteError}</Alert> : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
@@ -836,12 +1185,75 @@ interface AuditLog {
   created_at: string;
 }
 
+interface AuditCleanupRun {
+  period_key: string;
+  period_start: string;
+  period_end: string;
+  deleted_count: number;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+interface AuditCleanupStatus {
+  last_cleanup: AuditCleanupRun | null;
+  next_cleanup_at: string;
+  cleanup_due: boolean;
+  timezone: string;
+}
+
 function AuditManagement() {
   const logs = useApi<PageList<AuditLog>>("/admin/audit-logs?page_size=100");
+  const cleanup = useApi<AuditCleanupStatus>("/admin/audit-cleanup");
   return (
     <div className="space-y-6">
       <PageHeader title="Audit log" description="Administrative actions are recorded for accountability." />
       {logs.error ? <Alert variant="error">{logs.error}</Alert> : null}
+      <SectionCard title="Retention">
+        {cleanup.loading ? <LoadingBlock /> : cleanup.error ? (
+          <Alert variant="error">{cleanup.error}</Alert>
+        ) : (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Last successful cleanup</dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {cleanup.data?.last_cleanup ? (
+                  <>
+                    {cleanup.data.last_cleanup.period_key} · {cleanup.data.last_cleanup.deleted_count} record(s) removed
+                    {cleanup.data.last_cleanup.finished_at ? (
+                      <span className="mt-1 block text-xs text-slate-500">
+                        {new Date(cleanup.data.last_cleanup.finished_at).toLocaleString(undefined, {
+                          timeZone: cleanup.data.timezone,
+                        })}
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  "No cleanup has run yet"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Next monthly cleanup</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-800">
+                <span>
+                  {cleanup.data
+                    ? new Date(cleanup.data.next_cleanup_at).toLocaleDateString(undefined, {
+                        timeZone: cleanup.data.timezone,
+                      })
+                    : "—"}
+                </span>
+                {cleanup.data ? (
+                  <Badge variant={cleanup.data.cleanup_due ? "warning" : "success"}>
+                    {cleanup.data.cleanup_due ? "Due" : "Scheduled"}
+                  </Badge>
+                ) : null}
+                {cleanup.data ? <span className="text-xs text-slate-500">{cleanup.data.timezone}</span> : null}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </SectionCard>
       <SectionCard title={`Recent events (${logs.data?.total ?? 0})`}>
         {logs.loading ? <LoadingBlock /> : logs.data?.items.length ? (
           <Table>

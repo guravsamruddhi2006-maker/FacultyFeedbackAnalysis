@@ -28,15 +28,17 @@ The student signs in with USN and password. The server verifies the bcrypt hash 
 
 ## 13.3 Stage 2 — Filters
 
-The dashboard offers academic year and semester. Options come from `academic_years` and `semesters`. The student's selection is passed as query parameters.
+The dashboard offers academic year and semester. Options come from `academic_years` and `semesters`. The student's selection is passed as query parameters. The student's **section** is not a filter and cannot be chosen here: it is read from the database for the signed-in account.
 
 ## 13.4 Stage 3 — Offerings resolved
 
 The server returns only offerings that satisfy the visibility rule:
 
 - the offering exists for the selected year and semester;
-- the faculty member has an **active** selection for the same subject, year and semester;
+- the faculty member has an **active** selection for the same subject, year, semester and the student's section;
 - the faculty account is **approved**.
+
+Legacy rows with a `NULL` section keep working through `NULL`-tolerant matching, but a `NULL` section is never silently treated as Section A. When both sides have a section, they must match.
 
 For each offering the server computes a status:
 
@@ -81,18 +83,21 @@ Note there is **no `student_id`** field. It is derived from the token.
 
 The API checks, in order:
 
-1. **Visibility** — the offering is reachable for this student.
+1. **Visibility** — the offering is reachable for this student, including the section check.
 2. **Period** — the feedback period is open.
-3. **Duplicates** — no existing `(student_id, offering_id)` row.
-4. **Question coverage** — every active question is rated exactly once.
-5. **Rating range** — each rating is 1–5.
-6. **Comment length** — 10 to 1000 characters.
+3. **Enrollment** — when a verified roster exists for the scope, the student must be enrolled in that section. If no roster exists, a legacy student is not locked out.
+4. **Duplicates** — no existing `(student_id, offering_id)` row.
+5. **Question coverage** — every active question is rated exactly once.
+6. **Rating range** — each rating is 1–5.
+7. **Comment length** — 10 to 1000 characters.
 
 Failures map to:
 
 | Condition | Status |
 |-----------|--------|
 | Offering not visible | `404` |
+| Cross-section request | `403` |
+| Student not on the verified roster | `403` |
 | Period closed | `403` |
 | Already submitted | `409` |
 | Missing/extra question | `422` |

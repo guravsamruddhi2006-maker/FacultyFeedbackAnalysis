@@ -8,7 +8,7 @@ This guide walks a student through registration, submitting feedback and underst
 
 You need:
 
-- your **USN** (for example `1RV21CS001`);
+- your **USN** in the 10-character institutional format: one digit, two letters, two digits, two letters and three digits (for example `4UB26CS001` or `1RV21CS001`). Lowercase input and surrounding spaces are accepted and normalised to uppercase;
 - your name as recorded by the department;
 - a password of at least 8 characters containing a letter and a number.
 
@@ -17,9 +17,13 @@ Your department must already exist in the catalog. The registration form loads d
 ## 9.2 Register
 
 1. Open the app and go to **`/register/student`** (the login page links to it).
-2. Enter your USN, full name and department.
+2. Enter your USN, full name, department and **section (A or B)**.
 3. Choose a password and confirm it.
 4. Submit.
+
+Your section is required. It determines which faculty-subject assignments appear on your dashboard; feedback for another section is rejected. Your section is stored on your account and is never taken from the login request.
+
+If you already had an account before sections were introduced, sign in normally. Your dashboard shows a warning until an administrator verifies and assigns your section; it is never assumed to be Section A.
 
 If registration succeeds you are taken back to the login page with a success message. Accounts are active immediately; no approval is required for students.
 
@@ -27,7 +31,10 @@ Common errors:
 
 | Message | Cause |
 |---------|-------|
-| `That USN is already registered.` | The student ID exists. Sign in or contact the administrator. |
+| `USN is required.` | The USN field was left empty. |
+| `USN must be 10 characters in the format 4UB26CS001 (1 digit, 2 letters, 2 digits, 2 letters, 3 digits).` | The USN is malformed. Check the length, letter/digit positions and characters. |
+| `A student account with this USN already exists. Sign in instead of registering again.` | The student ID exists (case-insensitive). Use the sign-in link shown with the error. |
+| `Section must be A or B.` | The section was missing or invalid. |
 | `Passwords do not match.` | The two password fields differ. |
 | `Use at least 8 characters.` | Password too short. |
 | `Include at least one letter.` / `Include at least one number.` | Password rule not met. |
@@ -40,13 +47,13 @@ Common errors:
 
 After sign-in you land on **`/student`**.
 
-If you see `Invalid credentials`, the USN or password is wrong. If you see an inactive-account message, contact the administrator.
+If the USN is malformed, the form explains the 10-character format before sending the request. If no account exists for a valid-format USN, the error includes a link to create a student account. If the password is wrong, re-check it; an inactive account requires administrator restoration. USN sign-in is case-insensitive.
 
 ## 9.4 The dashboard
 
 ![Feedback lifecycle](./images/workflow-diagram.png)
 
-The student dashboard shows the subject offerings available to you for a selected academic year and semester.
+The student dashboard shows the subject offerings available to you for a selected academic year and semester. Your current section is shown in the page header.
 
 ### Filters
 
@@ -73,7 +80,7 @@ The API also returns a `total` count used internally.
 | `submitted` | You submitted and the period is still open | View or edit |
 | `closed` | The period has ended | No action; the form is unavailable if you never submitted |
 
-> An offering appears only if the faculty member has an **active teaching selection** for that exact subject, academic year and semester, **and** their account is approved. If a subject is missing, the faculty member has probably not selected it yet.
+> An offering appears only if the faculty member has an **active teaching selection** for that exact subject, academic year, semester **and your section**, **and** their account is approved. If a subject is missing, the faculty member has probably not selected it for your section yet, or your section is still unassigned. Contact the department office if you believe it should appear.
 
 ## 9.5 Submit feedback
 

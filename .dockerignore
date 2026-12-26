@@ -2,8 +2,26 @@ node_modules
 dist
 build
 .git
+# Environment secrets (keep safe templates)
 .env
+.env.*
 **/.env
+**/.env.*
+!.env.example
+!**/.env.example
+# Local credentials, backups and verification scripts
+*.pem
+*.key
+*.p12
+*.pfx
+database/backups/
+**/*.sql.backup
+**/*.dump
+test_db.py
+frontend/prod_*_verify.mjs
+frontend/debug_*.mjs
+.vercel
+.vercel/
 **/node_modules
 **/dist
 **/.venv

@@ -19,7 +19,7 @@ and no production data was changed.
 | Administrator | Verified class rosters at `/admin/rosters` for adding/removing eligible students |
 | Reporting | Pending-student PDF at `GET /api/reports/faculty/me/completion` |
 | Reminders | User-triggered WhatsApp share/copy with aggregate counts only |
-| Data | Additive `student_enrollments` table and `004_student_enrollments.sql` migration |
+| Data | Additive `student_enrollments` table and `004_student_enrollments.sql` migration; later `completion_history` + `012_completion_history.sql` preserve aggregate completion across permanent student deletion, and `013_completion_history_former_faculty.sql` preserves it across permanent faculty deletion |
 | Tests | Completion/roster/PDF backend tests, WhatsApp and PWA unit tests, responsive Playwright checks |
 
 The application remains one React SPA on top of the existing FastAPI API and
@@ -169,6 +169,20 @@ Completion status and anonymous feedback stay separate:
   list is the only identity-bearing part, and it is limited to students who have
   not submitted.
 
+Permanent deletion of a former student archives only the aggregate
+`archived_eligible_count` and `archived_submitted_count` for the faculty member's
+offering scope in `completion_history` before roster and feedback links are
+removed. Completion responses add those archive counts to the live roster, so
+past percentages and totals stay accurate after deletion while no student
+identifier is kept. When the faculty member is later permanently deleted, the
+transaction snapshots the remaining live roster totals and re-points every
+archive row to the stable `former_faculty` label instead of cascading it away;
+the preserved aggregates remain visible in the administrator's former-faculty
+detail and export without retaining deleted faculty or student identity. A
+direct SQL faculty delete fails loudly rather than silently dropping archived
+history. See [05 — Database Schema](./05-database-schema.md) and
+[15 — Security and Privacy](./15-security-and-privacy.md).
+
 The tracker explains this in-product and links the lack of a roster to the
 administrator roster screen.
 
@@ -235,7 +249,7 @@ row never deletes feedback.
 
 ## 5. Pending-student PDF and CSV
 
-`GET /api/reports/faculty/me/completion?format=pdf|csv&subject_code=...&academic_year=...&semester_number=...`
+`GET /api/reports/faculty/me/completion?format=pdf|csv&subject_code=...&academic_year=...&semester_number=...[&section=A|B]`
 
 - Faculty only; scope ownership is enforced exactly like the JSON endpoint.
 - Returns `409` when the verified roster is empty or absent, with an explanation
@@ -243,7 +257,7 @@ row never deletes feedback.
 - Returns `404` when the faculty member does not teach the scope.
 - The PDF contains:
   - institution/product heading
-  - faculty, subject, academic year and semester
+  - faculty, subject, academic year, semester and section
   - feedback-period dates and open/closed status
   - generated timestamp
   - eligible, submitted, pending and completion-percentage summary
@@ -273,7 +287,7 @@ accepts only `pdf` and `csv`.
   list before anything is copied. The preview is clearly labelled as containing
   student names and USNs, and **Copy pending list** copies only after the faculty
   member has reviewed it.
-- The aggregate message contains subject, year, semester, aggregate
+- The aggregate message contains subject, year, semester, section when available, aggregate
   submitted/eligible counts and the remaining count. When everyone has submitted
   it says so.
 - It explicitly states that responses are anonymous and faculty never see who
@@ -289,21 +303,30 @@ accepts only `pdf` and `csv`.
 
 Files:
 
-- `database/schema.sql` — canonical schema now includes `student_enrollments`.
+- `database/schema.sql` — canonical schema now includes `student_enrollments` (and later `completion_history`).
 - `database/migrations/004_student_enrollments.sql` — additive, idempotent
   migration, records `004_student_enrollment_roster` in `schema_migrations`.
+- `database/migrations/012_completion_history.sql` — additive, idempotent
+  migration for anonymous aggregate completion history; also applied at runtime
+  under `facultyinsight_schema_013`.
+- `database/migrations/013_completion_history_former_faculty.sql` — additive,
+  idempotent migration that adds `former_faculty_id` ownership and preserves
+  completion history across permanent faculty deletion; applied at runtime
+  under `facultyinsight_schema_014`.
 - `backend/app/schema.py` — runtime upgrade for existing deployments, guarded by
-  an advisory lock and the same migration version.
+  an advisory lock and the same migration versions.
 
 Upgrade behaviour:
 
 1. Deploy the new code.
 2. The first database-backed request applies the runtime upgrade if needed.
-3. Existing data is untouched; the table starts empty.
+3. Existing completion history rows keep their counts and are transferred to the
+   stable former-faculty label only when the faculty account is permanently
+   deleted; the table starts empty on a fresh database.
 4. Faculty completion stays explicitly unavailable until an administrator adds
    students to a roster.
-5. Optionally run the SQL migration manually in environments that do not rely on
-   runtime upgrades.
+5. Optionally run the SQL migration files manually in environments that do not
+   rely on runtime upgrades.
 
 No environment variables were added or changed. Rollback can leave the empty
 table in place; dropping it is not required for the rest of the app to work.
@@ -322,7 +345,7 @@ $env:TEST_DB_NAME = "faculty_feedback_test"
 .\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
-Result: **102 passed** (including the completion/roster/PDF/CSV tests).
+Result: **294 passed** in the final verified full suite, which includes the completion/roster/PDF/CSV tests described below. The suite has grown since this feature landed; see [18 — Testing](./18-testing.md) for the current inventory.
 
 New coverage in `backend/tests/test_completion.py`:
 
@@ -349,14 +372,17 @@ npm test
 npm run build
 ```
 
-- Vitest: **33 passed** across 7 files.
+- Vitest: **89 passed** across 18 files in the final verified suite. The completion/PWA
+  coverage added by this feature includes:
   - aggregate WhatsApp message privacy and `wa.me` encoding
   - explicit pending-list preview and identity labelling
   - PWA manifest/icon/service-worker/offline-shell integrity
   - completion page counts, pending-only list, empty states, CSV/PDF actions
   - existing password, protected-route and auth tests
 - `tsc --noEmit && vite build`: passed.
-- Playwright (`npx playwright test --workers=1`): **40 passed**.
+- Playwright (`npx playwright test --workers=1`): not re-run during the final
+  lifecycle-hardening verification; the PWA spec remains part of the optional
+  E2E suite and needs a running stack.
   - completion tracker against the isolated test database: counts, pending
     identities, review preview, PDF/CSV downloads, WhatsApp URL, empty states,
     and cross-faculty rejection

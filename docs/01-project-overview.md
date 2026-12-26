@@ -43,16 +43,16 @@ FacultyInsight addresses each of these directly.
 ## 1.4 Feature summary
 
 ### Student portal
-- Registration with USN, name and department.
+- Registration with USN, name, department and section A/B.
 - Login with USN + password.
-- Dashboard filtered by academic year and semester.
+- Dashboard filtered by academic year, semester and the student's own section.
 - Per-offering status: **submitted**, **pending** (period open) or **closed**.
 - Feedback form with all active questions rated 1–5 and a comment of 10–1000 characters.
 - Edit a submission only while the feedback period is open.
 
 ### Faculty portal
 - Self-registration (account starts as `pending` until an administrator approves it).
-- Choose the subjects they teach for a given academic year and semester.
+- Choose the subjects they teach for a given academic year, semester and section.
 - Request a subject that is missing from the catalog.
 - View only their own dashboard, comments, sentiment and trends.
 - Download their own CSV/PDF report.

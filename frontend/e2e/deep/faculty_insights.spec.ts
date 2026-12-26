@@ -19,6 +19,9 @@ test.describe("Deep faculty insight and comment workflows (isolated test databas
     await expect(page.getByText("Evidence-based insights").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Strengths").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText("Improvement areas and recommendations").first()).toBeVisible({ timeout: 40000 });
+    // Negative is a display label only; the UI now says Needs Improvement.
+    await expect(page.getByText("Needs Improvement").first()).toBeVisible({ timeout: 40000 });
+    await expect(page.getByText("Negative", { exact: true })).toHaveCount(0);
   });
 
   test("approved faculty views anonymous feedback comments", async ({ page }) => {
@@ -26,5 +29,9 @@ test.describe("Deep faculty insight and comment workflows (isolated test databas
     await page.goto("/faculty/comments");
     await expect(page.getByText("Student comments").first()).toBeVisible({ timeout: 40000 });
     await expect(page.getByText(/Anonymous feedback/).first()).toBeVisible({ timeout: 40000 });
+    const sentimentFilter = page.getByLabel("Filter comments by sentiment");
+    await expect(sentimentFilter.locator('option[value="negative"]')).toHaveText("Needs Improvement");
+    await expect(sentimentFilter.locator('option[value="positive"]')).toHaveText("Positive");
+    await expect(sentimentFilter.locator('option[value="neutral"]')).toHaveText("Neutral");
   });
 });

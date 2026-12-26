@@ -27,7 +27,10 @@ The dashboard shows only **your** data. Use the filters to narrow it:
 
 - academic year;
 - semester;
-- subject.
+- subject;
+- section.
+
+Section is part of each teaching assignment, not your faculty account: you can teach the same subject in Section A and Section B, or different subjects in different sections.
 
 ### What you see
 
@@ -35,6 +38,7 @@ The dashboard shows only **your** data. Use the filters to narrow it:
 |---------|---------|
 | Summary tiles | Feedback responses, average rating, selected subjects, year-over-year change |
 | My subjects and semesters | The offerings you currently teach |
+| Pending Student Feedback | Registered students who have not yet submitted for your selected subject, with a two-column PDF download |
 | Question-wise performance | Average score per feedback question |
 | Academic-year comparison | Performance across periods |
 | Evidence-based insights | Strengths, improvement areas and recommendations |
@@ -49,6 +53,10 @@ If there are fewer than 3 responses, the insight engine does not declare a stren
 
 Use **Export CSV** or **Export PDF**. The export contains only your own data and never includes student identifiers.
 
+### Reports sent by the department
+
+The **Semester performance reports** card on the dashboard lists the end-of-semester reports an administrator has sent to you, one per academic year, semester and section. Select **Download PDF** to save that report. Reports that are still being prepared, or that belong to another faculty member, never appear here.
+
 ## 10.4 My subjects (`/faculty/subjects`)
 
 This is where you declare what you teach.
@@ -58,20 +66,23 @@ This is where you declare what you teach.
 1. Click **Add subject**.
 2. Pick a subject from the catalog. Its semester is filled automatically.
 3. Choose the academic year and semester.
-4. Save.
+4. Choose the **section** you teach (A or B).
+5. Save.
 
-Adding a selection automatically creates the matching **course offering** so students can see it.
+Adding a selection automatically creates the matching **course offering** so students in that section can see it. Section A and Section B are separate offerings, even for the same subject and faculty member.
 
 Rules:
 
 - You can only select subjects that exist in the catalog.
 - The subject's semester and the selection's semester must be consistent.
-- You cannot create a duplicate selection for the same subject, year and semester.
+- You cannot create a duplicate selection for the same subject, year, semester and section.
 - Your account must be approved.
+
+If you teach the same subject to both sections, add it twice — once with Section A and once with Section B.
 
 ### Edit a selection
 
-You can change the subject, year or semester. If the selection already has feedback, the API refuses the edit with `409` to protect history. In that case, deactivate it and add a new selection if genuinely needed.
+You can change the subject, year, semester or section. If the selection already has feedback, the API refuses the key change with `409` to protect history. In that case, deactivate it and add a new selection if genuinely needed; an administrator can also correct a legacy record's section in place without moving the feedback.
 
 ### Remove a selection
 
@@ -97,7 +108,7 @@ See [12 — Subject Selection and Requests](./12-subject-selection-and-requests.
 This page lists anonymised comments for your offerings.
 
 - Comments are shown without any student identifier.
-- You can filter by year, semester, subject and sentiment.
+- You can filter by year, semester, subject, section and sentiment.
 - Comments are the raw text students wrote; sentiment labels are computed by the NLP engine.
 
 ## 10.6 Trends and sentiment
@@ -117,8 +128,20 @@ Shows your name, email, department and account status. Use **Change password** t
 |--------|----------|
 | CSV | Summary metrics, question averages, comment list |
 | PDF | Formatted report with the same data |
+| Sent semester report (PDF) | The individual report an administrator generated and sent for one academic year, semester and section |
 
-Filters apply to the export. The report is generated from the same queries as the dashboard, so the numbers match.
+Filters apply to the export. The report is generated from the same queries as the dashboard, so the numbers match. Sent semester reports are fixed snapshots: later feedback does not change a report you have already received.
+
+### Pending Student Feedback
+
+The **Pending Student Feedback** card on your dashboard lists students who are on the verified class roster for one of your subjects and section but have not submitted feedback for that subject, academic year, semester and section.
+
+1. Choose a subject from the selector. Only your own active subjects appear, and each choice shows its section.
+2. The table shows **Student Name** and **Student ID** only.
+3. If every registered student has submitted, the card says so and the PDF action is hidden.
+4. Select **Download PDF** to save the current subject and section's pending list.
+
+Students disappear from the list as soon as their feedback is recorded. If no roster exists for that section, the administrator must add the enrolled students before a pending list can be produced. Students in another section are never counted.
 
 ## 10.9 Privacy commitments
 
@@ -130,7 +153,7 @@ Filters apply to the export. The report is generated from the same queries as th
 ## 10.10 Common questions
 
 **Why can't students see my subject?**
-Check that (a) your account is approved, (b) you added an active selection for the correct year and semester, and (c) the administrator has opened a feedback period for that year and semester.
+Check that (a) your account is approved, (b) you added an active selection for the correct year, semester **and section**, and (c) the administrator has opened a feedback period for that year and semester. Students only see offerings for their own section.
 
 **Why is my average different from last week?**
 Averages change when new feedback arrives or when you change the filters. The dashboard always reflects current data.

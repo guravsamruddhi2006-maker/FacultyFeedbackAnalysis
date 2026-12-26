@@ -29,6 +29,7 @@ interface FacultyProfileResponse {
     semester_number: number;
     subject_code: string;
     subject_name: string;
+    section?: string | null;
   }>;
   privacy_notice: string;
 }
@@ -110,7 +111,10 @@ export function FacultyProfilePage() {
                     <p className="font-medium text-slate-900">
                       {offering.subject_code} — {offering.subject_name}
                     </p>
-                    <p className="text-xs text-slate-500">Semester {offering.semester_number}</p>
+                    <p className="text-xs text-slate-500">
+                      Semester {offering.semester_number}
+                      {offering.section ? ` · Section ${offering.section}` : " · Section not assigned"}
+                    </p>
                   </div>
                   <div className="flex items-center gap-2 text-sm text-slate-600">
                     <CalendarClock className="h-4 w-4 text-slate-400" />

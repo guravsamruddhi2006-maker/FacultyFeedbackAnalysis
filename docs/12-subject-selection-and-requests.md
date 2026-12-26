@@ -29,14 +29,14 @@ Each link is required. Missing any one means the student sees nothing.
 | Administrator | Approve/reject subject requests; manage the catalog | Assign a subject to a faculty member |
 | Student | View offerings and submit feedback | Change selections or offerings |
 
-This is deliberate. Teaching load is a professional declaration by faculty, reviewed through the catalog and the request process — not an administrative assignment.
+This is deliberate. Teaching load is normally a professional declaration by faculty, reviewed through the catalog and the request process. Administrators can also create or correct assignments from `/admin/assignments`, but they cannot silently attribute sections: every assignment and every student section must be explicit, and legacy rows stay `NULL` until verified.
 
 ## 12.3 Selection rules
 
 A selection is the tuple:
 
 ```text
-(faculty_id, subject_code, academic_year, semester_number)
+(faculty_id, subject_code, academic_year, semester_number, section)
 ```
 
 Rules enforced by the API and the database:
@@ -44,9 +44,10 @@ Rules enforced by the API and the database:
 1. **Faculty must be approved.** Pending, rejected or inactive accounts cannot create selections.
 2. **The subject must exist** in `subjects`.
 3. **Semester consistency.** The selected semester must match the subject's catalog semester.
-4. **No duplicates.** A unique constraint prevents the same tuple twice.
+4. **No duplicates.** A unique constraint prevents the same active tuple twice. `NULL` sections are compared as an empty string, so legacy rows never collide with a real section.
 5. **Year and semester must exist** in the reference tables.
 6. **The faculty member can only touch their own selections.** The `faculty_id` comes from the token, never from the request body.
+7. **Section is per assignment.** The same faculty member can hold separate Section A and Section B rows for one subject, or different subjects in different sections.
 
 ## 12.4 What happens when a selection is added
 
@@ -59,10 +60,10 @@ In one transaction the API:
 The offering is what students actually see. It is unique on:
 
 ```text
-(academic_year, semester_number, subject_code, faculty_id)
+(academic_year, semester_number, subject_code, faculty_id, COALESCE(section, ''))
 ```
 
-Two faculty members can teach the same subject in the same semester; each gets a separate offering and separate feedback.
+Two faculty members can teach the same subject in the same semester; each gets a separate offering and separate feedback. The same faculty member teaching both sections also gets two offerings.
 
 ## 12.5 What happens when a selection is removed
 
@@ -77,13 +78,13 @@ This is why historical averages never suddenly lose data when a faculty member s
 
 ## 12.6 What happens when a selection is edited
 
-Editing changes the subject, year or semester. The API:
+Editing changes the subject, year, semester or section. The API:
 
 - re-validates all the rules above;
 - refuses with **`409`** if the existing offering already has feedback, because changing it would re-attribute historical feedback;
 - otherwise updates the selection and reconciles the offering.
 
-If you genuinely need to move a subject with feedback, deactivate the old selection and add a new one.
+If you genuinely need to move a subject with feedback, deactivate the old selection and add a new one. An administrator can correct only a legacy section in place with `PATCH /api/admin/faculty-selections/{id}/section`, which preserves the offering and its feedback.
 
 ## 12.7 Student visibility rule (exact)
 
@@ -96,10 +97,14 @@ JOIN faculty_subject_selections fss
  AND fss.subject_code = co.subject_code
  AND fss.academic_year = co.academic_year
  AND fss.semester_number = co.semester_number
+ AND (fss.section IS NULL OR co.section IS NULL OR fss.section = co.section)
  AND fss.is_active = TRUE
 JOIN faculty f ON f.faculty_id = co.faculty_id
  AND f.status = 'approved'
+WHERE (co.section IS NULL OR co.section = %s)  -- the student's section
 ```
+
+The `NULL` clauses keep pre-section rows working; when both the student and the offering have a section, they must be equal. A `NULL` section is never treated as Section A.
 
 The same fragment (`ACTIVE_SELECTION_JOIN`) is reused by every student-facing query, so the rule cannot drift between endpoints.
 
@@ -143,16 +148,18 @@ PATCH /api/admin/subject-requests/7
 
 ## 12.9 Worked example
 
-**Goal:** Dr. Iyer teaches Machine Learning (CS501) to semester 5 in 2025-26.
+**Goal:** Dr. Iyer teaches Machine Learning (CS501) to semester 5, Section A, in 2025-26.
 
 1. Administrator confirms `CS501` exists in the catalog for semester 5.
 2. Dr. Iyer signs in and opens **My subjects**.
-3. She adds `CS501`, year `2025-26`, semester `5`.
+3. She adds `CS501`, year `2025-26`, semester `5`, section `A`.
 4. The API inserts the selection and creates offering `#12`.
 5. The administrator opens a feedback period for `2025-26` / semester `5`.
-6. Students filtering to that year and semester now see offering `#12` as **pending**.
+6. Students in Section A filtering to that year and semester now see offering `#12` as **pending**. Section B students do not.
 7. Students submit feedback.
 8. Dr. Iyer sees the aggregates; the administrator sees department totals.
+
+**Variant:** Dr. Iyer also teaches the same subject to Section B. She adds a second selection with section `B`, which creates a separate offering and separate completion/report scope.
 
 **Variant:** `CS501` is missing from the catalog.
 
@@ -165,8 +172,8 @@ PATCH /api/admin/subject-requests/7
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| Students see no offerings | No active selection, or faculty not approved | Approve faculty; ask them to add the subject |
-| Selection rejected as duplicate | The tuple already exists | Edit the existing selection |
+| Students see no offerings | No active selection for their section, or faculty not approved | Approve faculty; ask them to add the subject for that section; verify the student's section |
+| Selection rejected as duplicate | The same subject/year/semester/section already exists | Edit the existing selection |
 | `409` when editing | The offering already has feedback | Deactivate and create a new selection |
 | Subject request stuck | Administrator has not reviewed it | Check `/admin/subject-requests` |
 | Approved request but still no offering | Approval only adds to the catalog | Faculty must add the selection |

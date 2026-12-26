@@ -8,7 +8,7 @@ All application endpoints are served under the base path **`/api`**. Authenticat
 Authorization: Bearer <token>
 ```
 
-The interactive OpenAPI docs are available at `/docs` in development only. They are disabled when `APP_ENV=production`.
+The interactive OpenAPI docs (`/docs`, `/redoc`, `/openapi.json`) are available in local development only (`APP_ENV=development`, the default when unset). They are disabled with HTTP `404` for every other environment, and the backend fails closed on managed Vercel runtimes (`VERCEL_ENV=production`/`preview`, or `VERCEL=1` without an explicit development `VERCEL_ENV`).
 
 ## 7.1 Conventions
 
@@ -62,10 +62,15 @@ GET /health
   "student_id": "1RV21CS001",
   "name": "Asha Rao",
   "department_id": 1,
+  "section": "A",
   "password": "StrongPass1",
   "confirm_password": "StrongPass1"
 }
 ```
+
+`student_id` (USN) is trimmed, uppercased and validated against `^[0-9][A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{3}$` (10 characters, for example `4UB26CS001`). Empty input returns `"USN is required."`; malformed input returns `"USN must be 10 characters in the format 4UB26CS001 (1 digit, 2 letters, 2 digits, 2 letters, 3 digits)."`. Duplicate USNs, including case variants, return `409`. The same validation applies to student login, admin student creation, enrollment/bulk enrollment and student password-reset requests.
+
+`section` is required for new registrations and must be `"A"` or `"B"`. Student sign-in never accepts a section: the stored value is always read from the database.
 
 Response `201`:
 
@@ -195,7 +200,7 @@ Query: `academic_year`, `semester_number`.
 
 ```json
 {
-  "student": { "student_id": "1RV21CS001", "name": "Asha Rao" },
+  "student": { "student_id": "1RV21CS001", "name": "Asha Rao", "section": "A" },
   "filter_options": {
     "academic_years": ["2025-26", "2026-27"],
     "semesters": [1, 2, 3, 4, 5, 6, 7, 8],
@@ -210,6 +215,7 @@ Query: `academic_year`, `semester_number`.
       "subject_code": "CS501",
       "subject_name": "Machine Learning",
       "faculty_name": "Dr. Meera Iyer",
+      "section": "A",
       "status": "pending",
       "feedback_id": null,
       "period_open": true
@@ -237,8 +243,10 @@ Query: `academic_year`, `semester_number`.
 
 Rules enforced by the server:
 
-- the offering must be visible to the student (active selection + approved faculty);
+- the offering must be visible to the student (active selection for the student's section + approved faculty);
 - the feedback period must be open;
+- when a verified roster exists for the scope, the student must be on that section's roster;
+- the request's offering section must match the student's section; a cross-section request is rejected even if sent directly;
 - every active question must be rated exactly once, 1–5;
 - the comment must be 10–1000 characters;
 - one submission per `(student, offering)`.
@@ -249,7 +257,7 @@ Rules enforced by the server:
 |--------|------|------|-------------|
 | `GET` | `/profile` | Faculty | Own profile |
 | `GET` | `/dashboard` | Faculty | Ratings, distribution, insights |
-| `GET` | `/comments` | Faculty | Anonymised comments |
+| `GET` | `/comments` | Faculty | Comments (no student identifiers; verbatim text may mention a person) |
 | `GET` | `/trends` | Faculty | Trend series |
 | `GET` | `/offerings` | Faculty | Own offerings |
 | `GET` | `/filter-options` | Faculty | Available filters |
@@ -264,15 +272,15 @@ Rules enforced by the server:
 
 ### `GET /faculty/me/completion`
 
-Requires `subject_code`, `academic_year` (`YYYY-YY`) and `semester_number`. Faculty ownership comes from the JWT and an active selection; the endpoint never accepts a faculty ID. It returns aggregate counts, the feedback period and pending students only. There are no ratings, comments or feedback IDs. An empty verified roster returns `roster_available: false`; a scope the faculty member does not teach returns `404`.
+Requires `subject_code`, `academic_year` (`YYYY-YY`) and `semester_number`, plus optional `section` (`A`/`B`). Faculty ownership comes from the JWT and an active selection; the endpoint never accepts a faculty ID. The result counts only roster rows whose section matches the offering. It returns aggregate counts, the feedback period, the section and pending students only. There are no ratings, comments or feedback IDs. An empty verified roster returns `roster_available: false`; a scope the faculty member does not teach returns `404`.
 
 ### `POST /faculty/me/selections`
 
 ```json
-{ "subject_code": "CS501", "academic_year": "2025-26", "semester_number": 5 }
+{ "subject_code": "CS501", "academic_year": "2025-26", "semester_number": 5, "section": "A" }
 ```
 
-Creating a selection also creates the matching `course_offerings` row if needed.
+`section` should be `"A"` or `"B"`. Omitting it is accepted for idle retries and matches an existing assignment for the same subject/year/semester, but a new sectioned assignment should always name its section. Creating a selection also creates the matching `course_offerings` row if needed.
 
 ### `DELETE /faculty/me/selections/{id}`
 
@@ -293,13 +301,18 @@ Deactivates the selection. If the linked offering has no feedback it is removed;
 | `POST` | `/faculty` | Admin | Create faculty account |
 | `PATCH` | `/faculty/{id}/status` | Admin | Approve/reject/deactivate |
 | `GET` | `/students` | Admin | List/search students |
-| `POST` | `/students` | Admin | Create student |
-| `PATCH` | `/students/{id}` | Admin | Edit student details |
+| `POST` | `/students` | Admin | Create student (section required) |
+| `PATCH` | `/students/{id}` | Admin | Edit student details and section |
 | `PATCH` | `/students/{id}/status` | Admin | Activate/deactivate |
 | `GET` | `/students/{id}` | Admin | Student submission metadata (no feedback text/ratings) |
-| `GET` | `/enrollments` | Admin | Verified roster for one subject/year/semester |
+| `GET` | `/faculty-selections` | Admin | List active faculty/subject/section assignments |
+| `POST` | `/faculty-selections` | Admin | Create an assignment (section required) |
+| `PATCH` | `/faculty-selections/{id}` | Admin | Edit subject/year/semester/section |
+| `PATCH` | `/faculty-selections/{id}/section` | Admin | Correct the section in place |
+| `DELETE` | `/faculty-selections/{id}` | Admin | Deactivate an assignment |
+| `GET` | `/enrollments` | Admin | Verified roster for one subject/year/semester/section |
 | `POST` | `/enrollments` | Admin | Add one active student to a roster |
-| `POST` | `/enrollments/bulk` | Admin | Add up to 500 USNs, reporting unknown/archived/duplicates |
+| `POST` | `/enrollments/bulk` | Admin | Add up to 500 USNs, reporting unknown/archived/duplicates/mismatches |
 | `DELETE` | `/enrollments/{id}` | Admin | Remove a roster row without touching feedback |
 | `GET` | `/analytics/faculty/{id}` | Admin | Analytics for one faculty |
 | `GET` | `/analytics/faculty-comparison` | Admin | Compare faculty |
@@ -325,9 +338,86 @@ Allowed values: `approved`, `rejected`, `inactive`.
 
 Approval adds the subject to `subjects`. It does **not** create a selection or offering for the requesting faculty member.
 
-### Roster endpoints
+### Roster and assignment endpoints
 
-All roster endpoints require `subject_code`, `academic_year` and `semester_number`. The subject must exist in the catalog and belong to that semester, the academic year must exist, and only active student accounts can be added. Adds are idempotent, are written to the audit log, and never create feedback. Removing a roster entry does not delete feedback already submitted by that student.
+Roster endpoints require `subject_code`, `academic_year` and `semester_number`; `section` is optional on the query. When a section is supplied, only that section's rows are returned. Adding a student with an omitted section falls back to that student's own verified section; an explicit section that differs from the student's section is rejected (`400`) or reported in `section_mismatch` for bulk adds. The subject must exist in the catalog and belong to that semester, the academic year must exist, and only active student accounts can be added. Adds are idempotent, are written to the audit log, and never create feedback. Removing a roster entry does not delete feedback already submitted by that student.
+
+Faculty assignment endpoints require a valid section for creation. Omitting `section` on create returns `400`; an empty or invalid value returns `422`. A duplicate active assignment returns `409`. Editing the subject/year/semester of an assignment that already has feedback returns `409`; use `PATCH /faculty-selections/{id}/section` to correct only the section in place. All writes are audited.
+
+```json
+// POST /admin/faculty-selections
+{
+  "faculty_id": 7,
+  "subject_code": "CS501",
+  "academic_year": "2025-26",
+  "semester_number": 5,
+  "section": "B"
+}
+```
+
+### Data lifecycle — `/api/admin/lifecycle`
+
+All endpoints require an administrator token. `DELETE` here means **permanent deletion**, not de-identification: the person's account and personal child rows are removed while historical feedback, ratings, comments, subject/year/semester context and stored faculty reports are preserved (with verbatim comments and historical context that may still be identifying).
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/students/candidates` | List students; `search`, `scope=all\|graduated\|deidentified` (the last is legacy Phase 1 only), `page`, `page_size` |
+| `POST` | `/students/{usn}/graduation` | Confirm graduation and archive the account |
+| `DELETE` | `/students/{usn}/graduation` | Revoke the graduation confirmation |
+| `GET` | `/students/{usn}/impact` | Preview counts, blockers and lifecycle history |
+| `GET` | `/students/{usn}/export` | Download a JSON export and record its `export_id` |
+| `DELETE` | `/students/{usn}` | Permanently delete the student's account and personal rows; refuses legacy Phase 1 rows with `409` |
+| `GET` | `/faculty/candidates` | List faculty; `search`, `scope=all\|departed\|deidentified` (the last is legacy Phase 1 only) |
+| `POST` | `/faculty/{id}/departure` | Confirm departure and set the account inactive |
+| `DELETE` | `/faculty/{id}/departure` | Revoke the departure confirmation |
+| `GET` | `/faculty/{id}/impact` | Preview counts, blockers, next `former_faculty_label` and lifecycle history |
+| `GET` | `/faculty/{id}/export` | Download a JSON export (including anonymous `completion_history` aggregates) and record its `export_id` |
+| `DELETE` | `/faculty/{id}` | Permanently delete the faculty member; history moves to a stable label; refuses legacy Phase 1 rows with `409` |
+| `GET` | `/legacy/preview` | Read-only inventory of legacy Phase 1 rows with remaining personal fields, dependencies and blockers |
+| `DELETE` | `/legacy/students/{usn}` | Explicit legacy Phase 1 student cleanup (export, typed confirmation and dependency acknowledgement required) |
+| `DELETE` | `/legacy/faculty/{id}` | Explicit legacy Phase 1 faculty cleanup (export, typed confirmation and dependency acknowledgement required) |
+| `GET` | `/history` | Recent non-identifying deletion records (`{"items": [...]}`) |
+
+The `POST` and revoke endpoints take a reason:
+
+```json
+{ "reason": "Completed semester 8 in 2025-26." }
+```
+
+Permanent deletion requires a recent export by the same administrator and an explicit typed confirmation:
+
+```json
+// DELETE /admin/lifecycle/students/4UB26CS001
+{
+  "export_id": "5f1c…",
+  "confirmation": "4UB26CS001",
+  "reason": "Graduated and requested removal of personal data.",
+  "acknowledge_history": true
+}
+```
+
+`confirmation` must repeat the current USN (student) or email (faculty). `export_id` must match a `lifecycle.export` audit entry for the same entity and actor within 30 minutes; otherwise the API returns `409`. Graduation/departure must already be confirmed, the account must be inactive/archived, and the entity cannot be on a roster/offering for a currently open feedback period.
+
+The transaction locks the account and related rows, preserves required history, clears identifying references, deletes the personal rows, verifies foreign-key integrity and writes one non-identifying audit record. Any failure rolls the whole operation back. A student deletion clears `feedback.student_id`, deletes roster and reset-token rows and then deletes the `students` row. A faculty deletion allocates `Former Faculty Member NNN`, snapshots remaining live roster completion totals, re-points offerings, reports and `completion_history` rows to the label, scrubs stored report snapshots of name/email/internal id, deletes selections, subject requests, reset tokens and the `faculty` row. Architectural completion history therefore survives later faculty deletion with exact percentages and no deleted faculty or student identity. Export bundles include the faculty member's `completion_history` aggregates; they contain no student identifiers and are not stored by the server.
+
+Audit actions are `student.graduation_confirm`, `faculty.departure_confirm`, `lifecycle.export`, `student.delete` and `faculty.delete`, plus the revoke actions. Audit scrubbing deletes rows bound to the person by actor/entity or exact structured identifier fields (never by substring match on free-text details), preserves unrelated audit history, and redacts known identifiers from the free-text deletion reason. The deletion record is written against a random deletion id or the historical label and redacts known USN/name/email/internal-id tokens from its reason; it does not claim that arbitrary unrelated text typed into the reason is sanitized. Historical comments are preserved verbatim and may still contain a name, USN or email written by the student; former-faculty report snapshots drop per-comment timestamps and faculty/department metadata but keep verbatim comments and historical context. That residual risk is documented in [20 — Known Limitations](./20-known-limitations.md).
+
+#### Legacy Phase 1 cleanup
+
+Normal permanent deletion refuses rows where `deidentified_at IS NOT NULL` with `409` so legacy pseudonymised records cannot be deleted accidentally. `GET /admin/lifecycle/legacy/preview` is strictly read-only and returns each row's remaining personal fields, dependency counts (feedback, answers, enrollments/offerings, selections, subject requests, reports, reset tokens, linked audit rows), open-period blockers and a preservation notice. The explicit cleanup routes accept the same `export_id`/`confirmation`/`reason`/`acknowledge_history` payload as normal deletion plus `acknowledge_dependencies: true`:
+
+```json
+// DELETE /admin/lifecycle/legacy/students/4UB26CS001
+{
+  "export_id": "5f1c…",
+  "confirmation": "4UB26CS001",
+  "reason": "Reviewed the legacy preview and exported the record.",
+  "acknowledge_history": true,
+  "acknowledge_dependencies": true
+}
+```
+
+The export remains the reversible backup of identifying metadata; database cleanup itself cannot be undone. Nothing is deleted automatically, and open feedback periods continue to block cleanup. Faculty cleanup allocates a new `Former Faculty Member NNN` label and rebuilds the report snapshots exactly like Phase 2 deletion.
 
 ## 7.8 Analytics — `/api/analytics`
 
@@ -336,10 +426,11 @@ All roster endpoints require `subject_code`, `academic_year` and `semester_numbe
 | `GET` | `/faculty/me` | Faculty | Own analytics |
 | `GET` | `/faculty/me/comparison` | Faculty | Own performance across their offerings |
 | `GET` | `/admin` | Admin | Department analytics |
-| `GET` | `/admin/faculty/{id}` | Admin | One faculty's analytics |
+| `GET` | `/admin/faculty/{id}` | Admin | One live faculty member's analytics |
+| `GET` | `/admin/former-faculty/{former_faculty_id}` | Admin | Historical analytics for a deleted faculty member under its stable label |
 | `GET` | `/admin/faculty-comparison` | Admin | Department faculty comparison |
 
-Common filters: `academic_year`, `semester_number`, `subject_code` (and `faculty_id` on `/admin`).
+Common filters: `academic_year`, `semester_number`, `subject_code` and `section`. `/analytics/admin` accepts either `faculty_id` (live faculty) or `former_faculty_id` (historical label), never both; sending both returns `400`. Former-faculty filters return only historical rows, with `faculty_id: null`, `is_former: true`, `email: null` and the stable label as `name`. `filters.former_faculty_label` echoes the label, and the filter options include former-faculty entries for dashboard selection. Deleted identity fields are never returned. Both live and former faculty admin detail responses include a `completion_history` array of preserved anonymous aggregates (`subject_code`, `academic_year`, `semester_number`, `section`, `eligible_count`, `submitted_count`, `completion_percentage`) with no student identifiers.
 
 `GET /analytics/faculty/me/comparison` accepts only `subject_code`. `GET /analytics/admin/faculty-comparison` **requires** `subject_code` and also accepts `academic_year` and `semester_number`.
 
@@ -378,12 +469,25 @@ Exact scores depend on the lexicon. The engine is deterministic and explainable.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/faculty/me` | Faculty | Own report (`format=csv` or `pdf`) |
-| `GET` | `/faculty/me/completion` | Faculty | Pending-student PDF or CSV for one owned subject and period |
+| `GET` | `/faculty/me/completion` | Faculty | Section-aware pending-student PDF or CSV for one owned subject and period |
+| `GET` | `/faculty/me/pending-students` | Faculty | Section-aware pending students for one owned subject, name and student ID only |
 | `GET` | `/admin` | Admin | Department report (`format=csv` or `pdf`) |
+| `GET` | `/admin/faculty-performance` | Admin | Faculty list in a scope with `pending`/`generated`/`sent` status |
+| `POST` | `/admin/faculty-performance/generate` | Admin | Generate or refresh one faculty member's report |
+| `GET` | `/admin/faculty-performance/{report_id}` | Admin | Report snapshot and delivery metadata |
+| `GET` | `/admin/faculty-performance/{report_id}/pdf` | Admin | Report PDF |
+| `POST` | `/admin/faculty-performance/{report_id}/send` | Admin | Publish the report to its faculty member |
+| `GET` | `/faculty/me/performance-reports` | Faculty | Reports an administrator has sent to the caller |
+| `GET` | `/faculty/me/performance-reports/{report_id}` | Faculty | Own sent report snapshot |
+| `GET` | `/faculty/me/performance-reports/{report_id}/pdf` | Faculty | Own sent report PDF |
 
-Both performance reports return a file download with `Content-Disposition`. Filters: `academic_year`, `semester_number`, `subject_code`; the admin report also accepts `faculty_id`.
+Both performance reports return a file download with `Content-Disposition`. Filters: `academic_year`, `semester_number`, `subject_code`; the admin report also accepts `faculty_id` or `former_faculty_id` (never both) and labels a deleted faculty member's report `Former faculty: Former Faculty Member NNN`.
 
-The completion report accepts `format=pdf` or `format=csv` plus the three scope parameters. It returns `409` when no verified roster exists and `404` when the faculty member does not teach the scope. Its pending table contains USN, student name and department; the CSV also includes serial number, semester and subject. It never contains ratings, comments or internal feedback identifiers.
+The `/admin/faculty-performance` endpoints take `academic_year`, `semester_number` and optional `section` and operate on **one faculty member at a time**. `POST .../generate` accepts `{faculty_id, academic_year, semester_number, section}`. A report starts as `generated` and stays invisible to faculty until `POST .../send` marks it `sent`; a sent report is immutable and generating it again returns `409`. Faculty endpoints are scoped to the authenticated account and return only sent reports, so an unsent or another faculty member's report responds `404`. Reports are keyed by faculty, year, semester and section: a faculty member teaching both sections has two independent reports.
+
+The completion report accepts `format=pdf` or `format=csv` plus the scope parameters (`subject_code`, `academic_year`, `semester_number`, optional `section`). It returns `409` when no verified roster exists and `404` when the faculty member does not teach the scope. Its pending table contains USN, student name and department; the CSV also includes serial number, semester and subject. It never contains ratings, comments or internal feedback identifiers. Completion counts include anonymous aggregate history archived when former students were permanently deleted, so past percentages do not change and no student identity is retained for that purpose. When the faculty member is permanently deleted those aggregates are preserved under the stable former-faculty label instead of cascading away.
+
+The pending-students endpoints use the same verified roster and ownership checks but return only `student_id` and `name` for each pending student. `GET /faculty/me/pending-students` responds `404` when the caller does not teach the subject, and reports `roster_available: false` when no roster exists. `GET /reports/faculty/me/pending-students` returns `409` when no roster exists or when every registered student has already submitted; it never produces an empty PDF. Pass optional `section` to both to scope the list.
 
 ## 7.11 Error shapes
 
