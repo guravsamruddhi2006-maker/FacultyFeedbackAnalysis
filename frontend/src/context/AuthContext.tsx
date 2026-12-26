@@ -10,6 +10,7 @@ import {
 
 import { api, getStoredUser, getToken, setStoredUser, setToken } from "@/lib/api";
 import type { AuthUser, Role, TokenResponse } from "@/lib/types";
+import { normalizeUsn } from "@/lib/usn";
 
 interface LoginInput {
   role: Role;
@@ -76,10 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clear]);
 
   const login = useCallback(async ({ role, identifier, password }: LoginInput) => {
+    const normalizedIdentifier = role === "student" ? normalizeUsn(identifier) : identifier.trim();
     const payload =
       role === "student"
-        ? { student_id: identifier, password }
-        : { email: identifier, password };
+        ? { student_id: normalizedIdentifier, password }
+        : { email: normalizedIdentifier, password };
     const session = await api<TokenResponse>(`/auth/${role}/login`, {
       method: "POST",
       body: payload,

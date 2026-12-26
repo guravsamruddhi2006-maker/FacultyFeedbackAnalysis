@@ -202,8 +202,18 @@ def register_student(payload: StudentRegister, conn: Connection = Depends(get_db
                 if cur.fetchone() is None:
                     raise HTTPException(status_code=404, detail="Department not found.")
                 cur.execute(
-                    "INSERT INTO students (student_id, name, department_id, password_hash) VALUES (%s, %s, %s, %s)",
-                    (normalize_usn(payload.student_id), payload.name.strip(), payload.department_id, password_hash),
+                    """
+                    INSERT INTO students
+                        (student_id, name, department_id, password_hash, section)
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (
+                        normalize_usn(payload.student_id),
+                        payload.name.strip(),
+                        payload.department_id,
+                        password_hash,
+                        payload.section,
+                    ),
                 )
     except UniqueViolation as exc:
         raise HTTPException(

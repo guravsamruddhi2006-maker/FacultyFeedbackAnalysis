@@ -90,6 +90,7 @@ function analytics(): Analytics {
     filter_options: {
       academic_years: ["2026-27"],
       semesters: [5],
+      sections: ["A"],
       subjects: [{ subject_code: "CS501", subject_name: "Data Structures" }],
       faculty: [{ faculty_id: 7, name: "Faculty Alpha" }],
     },

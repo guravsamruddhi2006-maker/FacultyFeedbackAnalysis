@@ -102,6 +102,7 @@ class StudentAdminCreate(BaseModel):
     student_id: USN
     name: str = Field(min_length=2, max_length=120)
     department_id: int = Field(gt=0)
+    section: Literal["A", "B"] | None = None
     password: str
     recovery_email: Email | None = None
 
@@ -109,11 +110,43 @@ class StudentAdminCreate(BaseModel):
 class StudentAdminUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     department_id: int = Field(gt=0)
+    section: Literal["A", "B"] | None = None
     recovery_email: Email | None = None
 
 
 class StudentStatusUpdate(BaseModel):
     is_active: bool
+
+
+class StudentPermanentDeleteRequest(BaseModel):
+    """Confirmation payload for manual permanent student deletion.
+
+    ``export_id`` must refer to a recent audited export performed by the same
+    administrator. ``confirmation`` must repeat the exact student USN. The
+    reason is stored in the non-identifying cleanup audit log and is required.
+    """
+
+    export_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+    confirmation: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=5, max_length=500)
+    acknowledge_history: bool = True
+
+    @field_validator("reason")
+    @classmethod
+    def require_non_blank_reason(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 5:
+            raise ValueError("Enter a deletion reason of at least 5 characters.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def require_acknowledgement(self) -> "StudentPermanentDeleteRequest":
+        if not self.acknowledge_history:
+            raise ValueError(
+                "Confirm that historical feedback and analytics are preserved and that "
+                "permanent deletion cannot be undone."
+            )
+        return self
 
 
 class FacultyAdminCreate(BaseModel):

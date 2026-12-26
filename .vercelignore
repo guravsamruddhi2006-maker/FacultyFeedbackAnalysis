@@ -1,8 +1,25 @@
 # Never upload local secrets; production values come from Vercel environment variables.
 .env
+.env.*
 **/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Local credentials, backups and verification scripts.
+*.pem
+*.key
+*.p12
+*.pfx
+database/backups/
+**/*.sql.backup
+**/*.dump
+test_db.py
+frontend/prod_*_verify.mjs
+frontend/debug_*.mjs
 
 # Local tooling and caches are not needed by the serverless function.
+.vercel/
 .venv/
 **/.venv/
 frontend/node_modules/

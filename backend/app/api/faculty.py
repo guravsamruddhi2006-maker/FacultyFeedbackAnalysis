@@ -12,6 +12,7 @@ from app.analytics.service import (
 )
 from app.analytics.text import analyze_comments, classify_topics, extract_keywords, predict_sentiment
 from app.core.deps import Principal, faculty_required
+from app.core.sections import normalize_section
 from app.db import get_db
 from app.schemas.common import MessageResponse
 from app.schemas.faculty import (
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/faculty/me", tags=["Faculty"])
 
 SELECTION_SQL = """
     SELECT fss.selection_id, fss.faculty_id, fss.subject_code, s.subject_name,
-           fss.academic_year, fss.semester_number, fss.is_active, fss.origin,
+           fss.academic_year, fss.semester_number, fss.section, fss.is_active, fss.origin,
            fss.created_at, fss.updated_at,
            co.offering_id,
            COALESCE((
@@ -47,6 +48,7 @@ SELECTION_SQL = """
      AND co.subject_code = fss.subject_code
      AND co.academic_year = fss.academic_year
      AND co.semester_number = fss.semester_number
+     AND (co.section IS NULL OR fss.section IS NULL OR co.section = fss.section)
 """
 
 
@@ -84,39 +86,56 @@ def _validate_target(
 
 
 def _offering_id(
-    cur, faculty_id: int, subject_code: str, academic_year: str, semester_number: int
+    cur,
+    faculty_id: int,
+    subject_code: str,
+    academic_year: str,
+    semester_number: int,
+    section: str | None,
 ) -> int:
+    """Return the offering for this exact assignment, creating it if missing.
+
+    ``section IS NOT DISTINCT FROM`` keeps the lookup correct for legacy NULL
+    assignments without treating NULL as section A.
+    """
     cur.execute(
         """
-        INSERT INTO course_offerings (academic_year, semester_number, subject_code, faculty_id)
-        VALUES (%s, %s, %s, %s)
-        ON CONFLICT (academic_year, semester_number, subject_code, faculty_id) DO NOTHING
-        RETURNING offering_id
+        SELECT offering_id FROM course_offerings
+        WHERE academic_year = %s AND semester_number = %s AND subject_code = %s
+          AND faculty_id = %s AND section IS NOT DISTINCT FROM %s
         """,
-        (academic_year, semester_number, subject_code, faculty_id),
+        (academic_year, semester_number, subject_code, faculty_id, section),
     )
     row = cur.fetchone()
     if row is not None:
         return row["offering_id"]
     cur.execute(
         """
-        SELECT offering_id FROM course_offerings
-        WHERE academic_year = %s AND semester_number = %s AND subject_code = %s AND faculty_id = %s
+        INSERT INTO course_offerings
+            (academic_year, semester_number, subject_code, faculty_id, section)
+        VALUES (%s, %s, %s, %s, %s)
+        RETURNING offering_id
         """,
-        (academic_year, semester_number, subject_code, faculty_id),
+        (academic_year, semester_number, subject_code, faculty_id, section),
     )
     return cur.fetchone()["offering_id"]
 
 
 def _find_offering(
-    cur, faculty_id: int, subject_code: str, academic_year: str, semester_number: int
+    cur,
+    faculty_id: int,
+    subject_code: str,
+    academic_year: str,
+    semester_number: int,
+    section: str | None,
 ) -> int | None:
     cur.execute(
         """
         SELECT offering_id FROM course_offerings
-        WHERE academic_year = %s AND semester_number = %s AND subject_code = %s AND faculty_id = %s
+        WHERE academic_year = %s AND semester_number = %s AND subject_code = %s
+          AND faculty_id = %s AND section IS NOT DISTINCT FROM %s
         """,
-        (academic_year, semester_number, subject_code, faculty_id),
+        (academic_year, semester_number, subject_code, faculty_id, section),
     )
     row = cur.fetchone()
     return row["offering_id"] if row else None
@@ -154,10 +173,11 @@ def faculty_profile(
         summary = cur.fetchone()
         cur.execute(
             """
-            SELECT co.academic_year, co.semester_number, co.subject_code, s.subject_name, co.offering_id
+            SELECT co.academic_year, co.semester_number, co.subject_code, co.section,
+                   s.subject_name, co.offering_id
             FROM course_offerings co JOIN subjects s ON s.subject_code = co.subject_code
             WHERE co.faculty_id = %s
-            ORDER BY co.academic_year DESC, co.semester_number, co.subject_code
+            ORDER BY co.academic_year DESC, co.semester_number, co.section NULLS FIRST, co.subject_code
             """,
             (current_user.id,),
         )
@@ -176,6 +196,7 @@ def faculty_dashboard(
     academic_year: str | None = None,
     semester_number: int | None = Query(default=None, ge=1, le=8),
     subject_code: str | None = None,
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
     current_user: Principal = Depends(faculty_required),
     conn: Connection = Depends(get_db),
 ):
@@ -187,6 +208,7 @@ def faculty_dashboard(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=normalize_section(section),
     )
 
 
@@ -195,6 +217,7 @@ def faculty_completion(
     subject_code: str = Query(min_length=2, max_length=20),
     academic_year: str = Query(pattern=r"^[0-9]{4}-[0-9]{2}$"),
     semester_number: int = Query(ge=1, le=8),
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
     current_user: Principal = Depends(faculty_required),
     conn: Connection = Depends(get_db),
 ):
@@ -211,9 +234,55 @@ def faculty_completion(
             subject_code=subject_code.strip().upper(),
             academic_year=academic_year,
             semester_number=semester_number,
+            section=normalize_section(section),
         )
     except CompletionScopeNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/pending-students")
+def faculty_pending_students(
+    subject_code: str = Query(min_length=2, max_length=20),
+    academic_year: str = Query(pattern=r"^[0-9]{4}-[0-9]{2}$"),
+    semester_number: int = Query(ge=1, le=8),
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
+    current_user: Principal = Depends(faculty_required),
+    conn: Connection = Depends(get_db),
+):
+    """Registered students who have not submitted feedback for one subject.
+
+    The faculty ID comes from the JWT and ownership is enforced by
+    ``get_completion``, which requires an active selection for the exact subject,
+    academic year, semester and (when supplied) section. Each pending record
+    contains only the student name and student ID, never ratings, comments,
+    status or feedback identifiers.
+    """
+    try:
+        data = get_completion(
+            conn,
+            int(current_user.id),
+            subject_code=subject_code.strip().upper(),
+            academic_year=academic_year,
+            semester_number=semester_number,
+            section=normalize_section(section),
+        )
+    except CompletionScopeNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {
+        "subject_code": data["subject_code"],
+        "subject_name": data["subject_name"],
+        "academic_year": data["academic_year"],
+        "semester_number": data["semester_number"],
+        "section": data.get("section"),
+        "roster_available": data["roster_available"],
+        "eligible_count": data["eligible_count"],
+        "pending_count": data["pending_count"],
+        "pending_students": [
+            {"name": row["name"], "student_id": row["student_id"]}
+            for row in data["pending_students"]
+        ],
+    }
 
 
 @router.get("/comments")
@@ -221,6 +290,7 @@ def faculty_comments(
     academic_year: str | None = None,
     semester_number: int | None = Query(default=None, ge=1, le=8),
     subject_code: str | None = None,
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
     sentiment: str | None = Query(default=None, pattern="^(positive|neutral|negative)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -238,12 +308,16 @@ def faculty_comments(
     if subject_code:
         clauses.append("co.subject_code = %s")
         params.append(subject_code)
+    if section:
+        clauses.append("co.section = %s")
+        params.append(normalize_section(section))
     where = " AND ".join(clauses)
     with conn.cursor() as cur:
         cur.execute(
             f"""
             SELECT fb.feedback_id, fb.comment, fb.submitted_at,
-                   co.academic_year, co.semester_number, co.subject_code, s.subject_name
+                   co.academic_year, co.semester_number, co.subject_code, co.section,
+                   s.subject_name
             FROM feedback fb
             JOIN course_offerings co ON co.offering_id = fb.offering_id
             JOIN subjects s ON s.subject_code = co.subject_code
@@ -275,21 +349,34 @@ def faculty_comments(
 @router.get("/trends")
 def faculty_trends(
     subject_code: str | None = None,
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
     current_user: Principal = Depends(faculty_required),
     conn: Connection = Depends(get_db),
 ):
-    return performance_comparison(conn, int(current_user.id), subject_code=subject_code)
+    return performance_comparison(
+        conn,
+        int(current_user.id),
+        subject_code=subject_code,
+        section=normalize_section(section),
+    )
 
 
 @router.get("/offerings")
 def faculty_offerings(
-    current_user: Principal = Depends(faculty_required), conn: Connection = Depends(get_db)
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
+    current_user: Principal = Depends(faculty_required),
+    conn: Connection = Depends(get_db),
 ):
+    clauses = ["co.faculty_id = %s"]
+    params: list = [current_user.id]
+    if section:
+        clauses.append("co.section = %s")
+        params.append(normalize_section(section))
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT co.offering_id, co.academic_year, co.semester_number, co.subject_code,
-                   s.subject_name,
+                   co.section, s.subject_name,
                    COUNT(DISTINCT fb.feedback_id)::int AS response_count,
                    EXISTS (
                      SELECT 1 FROM feedback_periods fp
@@ -300,11 +387,12 @@ def faculty_offerings(
             FROM course_offerings co
             JOIN subjects s ON s.subject_code = co.subject_code
             LEFT JOIN feedback fb ON fb.offering_id = co.offering_id
-            WHERE co.faculty_id = %s
-            GROUP BY co.offering_id, co.academic_year, co.semester_number, co.subject_code, s.subject_name
-            ORDER BY co.academic_year DESC, co.semester_number, co.subject_code
+            WHERE {' AND '.join(clauses)}
+            GROUP BY co.offering_id, co.academic_year, co.semester_number, co.subject_code,
+                     co.section, s.subject_name
+            ORDER BY co.academic_year DESC, co.semester_number, co.section NULLS FIRST, co.subject_code
             """,
-            (current_user.id,),
+            params,
         )
         return list(cur.fetchall())
 
@@ -321,6 +409,7 @@ def faculty_sentiment(
     academic_year: str | None = None,
     semester_number: int | None = Query(default=None, ge=1, le=8),
     subject_code: str | None = None,
+    section: str | None = Query(default=None, pattern="^(A|B)$"),
     current_user: Principal = Depends(faculty_required),
     conn: Connection = Depends(get_db),
 ):
@@ -335,6 +424,9 @@ def faculty_sentiment(
     if subject_code:
         clauses.append("co.subject_code = %s")
         params.append(subject_code)
+    if section:
+        clauses.append("co.section = %s")
+        params.append(normalize_section(section))
     with conn.cursor() as cur:
         cur.execute(
             f"""
@@ -379,28 +471,53 @@ def create_my_selection(
     conn: Connection = Depends(get_db),
 ):
     faculty_id = int(current_user.id)
+    section = normalize_section(payload.section)
     created = False
     with conn.transaction():
         with conn.cursor() as cur:
             _validate_target(cur, payload.subject_code, payload.academic_year, payload.semester_number)
+            # When the client omits the section, match any existing assignment
+            # for the same subject/year/semester so an old client stays
+            # idempotent instead of creating a duplicate NULL-section row.
             cur.execute(
                 """
-                SELECT selection_id, is_active FROM faculty_subject_selections
-                WHERE faculty_id = %s AND subject_code = %s AND academic_year = %s AND semester_number = %s
+                SELECT selection_id, is_active, section
+                FROM faculty_subject_selections
+                WHERE faculty_id = %s AND subject_code = %s AND academic_year = %s
+                  AND semester_number = %s
+                  AND (section IS NOT DISTINCT FROM %s OR %s::varchar IS NULL)
+                ORDER BY section NULLS FIRST
                 FOR UPDATE
                 """,
-                (faculty_id, payload.subject_code, payload.academic_year, payload.semester_number),
+                (
+                    faculty_id,
+                    payload.subject_code,
+                    payload.academic_year,
+                    payload.semester_number,
+                    section,
+                    section,
+                ),
             )
             existing = cur.fetchone()
+            effective_section = (
+                normalize_section(existing["section"]) if existing else section
+            )
             if existing is None:
                 cur.execute(
                     """
                     INSERT INTO faculty_subject_selections
-                        (faculty_id, subject_code, academic_year, semester_number, is_active, origin)
-                    VALUES (%s, %s, %s, %s, TRUE, 'faculty')
+                        (faculty_id, subject_code, academic_year, semester_number,
+                         section, is_active, origin)
+                    VALUES (%s, %s, %s, %s, %s, TRUE, 'faculty')
                     RETURNING selection_id
                     """,
-                    (faculty_id, payload.subject_code, payload.academic_year, payload.semester_number),
+                    (
+                        faculty_id,
+                        payload.subject_code,
+                        payload.academic_year,
+                        payload.semester_number,
+                        section,
+                    ),
                 )
                 selection_id = cur.fetchone()["selection_id"]
                 created = True
@@ -422,6 +539,7 @@ def create_my_selection(
                 payload.subject_code,
                 payload.academic_year,
                 payload.semester_number,
+                effective_section,
             )
         write_audit(
             conn,
@@ -433,6 +551,7 @@ def create_my_selection(
                 "subject_code": payload.subject_code,
                 "academic_year": payload.academic_year,
                 "semester_number": payload.semester_number,
+                "section": effective_section,
             },
             request=request,
         )
@@ -453,11 +572,13 @@ def update_my_selection(
     conn: Connection = Depends(get_db),
 ):
     faculty_id = int(current_user.id)
+    section = normalize_section(payload.section)
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT selection_id, subject_code, academic_year, semester_number, is_active
+                SELECT selection_id, subject_code, academic_year, semester_number,
+                       section, is_active
                 FROM faculty_subject_selections
                 WHERE selection_id = %s AND faculty_id = %s
                 FOR UPDATE
@@ -468,19 +589,32 @@ def update_my_selection(
             if selection is None or not selection["is_active"]:
                 raise HTTPException(status_code=404, detail="Subject selection not found.")
 
+            # Omitting the section preserves the assignment's existing section
+            # rather than clearing it or silently moving it to another one.
+            target_section = (
+                section if section is not None else normalize_section(selection["section"])
+            )
             _validate_target(cur, payload.subject_code, payload.academic_year, payload.semester_number)
             key_changed = (
                 selection["subject_code"],
                 selection["academic_year"],
                 selection["semester_number"],
-            ) != (payload.subject_code, payload.academic_year, payload.semester_number)
+                normalize_section(selection["section"]),
+            ) != (
+                payload.subject_code,
+                payload.academic_year,
+                payload.semester_number,
+                target_section,
+            )
 
             if key_changed:
                 cur.execute(
                     """
                     SELECT selection_id FROM faculty_subject_selections
                     WHERE faculty_id = %s AND subject_code = %s AND academic_year = %s
-                      AND semester_number = %s AND selection_id <> %s
+                      AND semester_number = %s
+                      AND (section IS NOT DISTINCT FROM %s OR %s::varchar IS NULL)
+                      AND selection_id <> %s
                     FOR UPDATE
                     """,
                     (
@@ -488,13 +622,15 @@ def update_my_selection(
                         payload.subject_code,
                         payload.academic_year,
                         payload.semester_number,
+                        target_section,
+                        target_section,
                         selection_id,
                     ),
                 )
                 if cur.fetchone() is not None:
                     raise HTTPException(
                         status_code=409,
-                        detail="You already have a selection for this subject, year and semester.",
+                        detail="You already have a selection for this subject, year, semester and section.",
                     )
 
                 old_offering = _find_offering(
@@ -503,6 +639,7 @@ def update_my_selection(
                     selection["subject_code"],
                     selection["academic_year"],
                     selection["semester_number"],
+                    normalize_section(selection["section"]),
                 )
                 if old_offering is not None:
                     cur.execute(
@@ -520,13 +657,15 @@ def update_my_selection(
                 """
                 UPDATE faculty_subject_selections
                 SET subject_code = %s, academic_year = %s, semester_number = %s,
-                    is_active = TRUE, origin = 'faculty', updated_at = CURRENT_TIMESTAMP
+                    section = %s, is_active = TRUE, origin = 'faculty',
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE selection_id = %s
                 """,
                 (
                     payload.subject_code,
                     payload.academic_year,
                     payload.semester_number,
+                    target_section,
                     selection_id,
                 ),
             )
@@ -536,6 +675,7 @@ def update_my_selection(
                 payload.subject_code,
                 payload.academic_year,
                 payload.semester_number,
+                target_section,
             )
         write_audit(
             conn,
@@ -547,6 +687,7 @@ def update_my_selection(
                 "subject_code": payload.subject_code,
                 "academic_year": payload.academic_year,
                 "semester_number": payload.semester_number,
+                "section": target_section,
             },
             request=request,
         )
@@ -567,7 +708,8 @@ def remove_my_selection(
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT selection_id, subject_code, academic_year, semester_number, is_active
+                SELECT selection_id, subject_code, academic_year, semester_number,
+                       section, is_active
                 FROM faculty_subject_selections
                 WHERE selection_id = %s AND faculty_id = %s
                 FOR UPDATE
@@ -584,6 +726,7 @@ def remove_my_selection(
                 selection["subject_code"],
                 selection["academic_year"],
                 selection["semester_number"],
+                normalize_section(selection["section"]),
             )
             deleted = _delete_offering_if_unused(cur, offering_id)
             feedback_preserved = offering_id is not None and not deleted
@@ -606,6 +749,7 @@ def remove_my_selection(
                 "subject_code": selection["subject_code"],
                 "academic_year": selection["academic_year"],
                 "semester_number": selection["semester_number"],
+                "section": normalize_section(selection["section"]),
                 "feedback_preserved": feedback_preserved,
             },
             request=request,

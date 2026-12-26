@@ -7,6 +7,7 @@ test.describe("Deep student workflow: registration (isolated test database)", ()
     await page.locator("#name").fill("Deep E2E Test Student");
     await page.locator("#identifier").fill("4UB26CS003");
     await page.locator("#department_id").selectOption({ index: 1 });
+    await page.locator("#section").selectOption("A");
     await page.locator("#password").fill("Test@12345");
     await page.locator("#confirm_password").fill("Test@12345");
     await page.getByRole("button", { name: "Create account" }).click();

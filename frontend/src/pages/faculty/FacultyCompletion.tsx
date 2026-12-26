@@ -35,12 +35,13 @@ import { useApi } from "@/hooks/useApi";
 import { ApiError, downloadReport } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { buildReminderMessage, buildPendingListMessage, copyToClipboard, whatsappShareUrl } from "@/lib/whatsapp";
-import type { CompletionSummary, FacultySelection } from "@/lib/types";
+import type { CompletionSummary, FacultySelection, Section } from "@/lib/types";
 
 interface Filters {
   academic_year: string;
   semester_number: string;
   subject_code: string;
+  section: string;
 }
 
 export function FacultyCompletionPage() {
@@ -50,6 +51,7 @@ export function FacultyCompletionPage() {
     academic_year: "",
     semester_number: "",
     subject_code: "",
+    section: "",
   });
   const [exporting, setExporting] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -66,7 +68,8 @@ export function FacultyCompletionPage() {
       (item) =>
         item.subject_code === filters.subject_code &&
         item.academic_year === filters.academic_year &&
-        String(item.semester_number) === filters.semester_number,
+        String(item.semester_number) === filters.semester_number &&
+        (item.section ?? "") === filters.section,
     );
     if (stillValid) return;
     const first = list[0];
@@ -74,8 +77,9 @@ export function FacultyCompletionPage() {
       academic_year: first.academic_year,
       semester_number: String(first.semester_number),
       subject_code: first.subject_code,
+      section: first.section ?? "",
     });
-  }, [list, filters.subject_code, filters.academic_year, filters.semester_number]);
+  }, [list, filters.subject_code, filters.academic_year, filters.semester_number, filters.section]);
 
   const years = useMemo(
     () => Array.from(new Set(list.map((item) => item.academic_year))).sort().reverse(),
@@ -92,7 +96,7 @@ export function FacultyCompletionPage() {
       ).sort((a, b) => a - b),
     [list, filters.academic_year],
   );
-  const subjects = useMemo(
+  const scoped = useMemo(
     () =>
       list.filter(
         (item) =>
@@ -100,6 +104,17 @@ export function FacultyCompletionPage() {
           String(item.semester_number) === filters.semester_number,
       ),
     [list, filters.academic_year, filters.semester_number],
+  );
+  const sections = useMemo(
+    () =>
+      Array.from(
+        new Set(scoped.map((item) => item.section).filter((section): section is Section => section !== null)),
+      ).sort(),
+    [scoped],
+  );
+  const subjects = useMemo(
+    () => scoped.filter((item) => !filters.section || (item.section ?? "") === filters.section),
+    [scoped, filters.section],
   );
 
   const query = useMemo(() => {
@@ -109,6 +124,7 @@ export function FacultyCompletionPage() {
       academic_year: filters.academic_year,
       semester_number: filters.semester_number,
     });
+    if (filters.section) params.set("section", filters.section);
     return `/faculty/me/completion?${params.toString()}`;
   }, [filters]);
 
@@ -116,26 +132,53 @@ export function FacultyCompletionPage() {
   const data = completion.data;
 
   const changeYear = (academic_year: string) => {
-    const sameSemester = list.find(
+    const sameScope = list.find(
       (item) =>
         item.academic_year === academic_year &&
-        String(item.semester_number) === filters.semester_number,
+        String(item.semester_number) === filters.semester_number &&
+        (item.section ?? "") === filters.section,
     );
-    const match = sameSemester ?? list.find((item) => item.academic_year === academic_year);
+    const match =
+      sameScope ??
+      list.find((item) => item.academic_year === academic_year && (item.section ?? "") === filters.section) ??
+      list.find((item) => item.academic_year === academic_year);
     setFilters({
       academic_year,
       semester_number: match ? String(match.semester_number) : "",
       subject_code: match?.subject_code ?? "",
+      section: match?.section ?? "",
     });
   };
 
   const changeSemester = (semester_number: string) => {
+    const match =
+      list.find(
+        (item) =>
+          item.academic_year === filters.academic_year &&
+          String(item.semester_number) === semester_number &&
+          (item.section ?? "") === filters.section,
+      ) ??
+      list.find(
+        (item) =>
+          item.academic_year === filters.academic_year &&
+          String(item.semester_number) === semester_number,
+      );
+    setFilters({
+      ...filters,
+      semester_number,
+      subject_code: match?.subject_code ?? "",
+      section: match?.section ?? filters.section,
+    });
+  };
+
+  const changeSection = (section: string) => {
     const match = list.find(
       (item) =>
         item.academic_year === filters.academic_year &&
-        String(item.semester_number) === semester_number,
+        String(item.semester_number) === filters.semester_number &&
+        (item.section ?? "") === section,
     );
-    setFilters({ ...filters, semester_number, subject_code: match?.subject_code ?? "" });
+    setFilters({ ...filters, section, subject_code: match?.subject_code ?? "" });
   };
 
   const reminder = data
@@ -144,6 +187,7 @@ export function FacultyCompletionPage() {
         subjectName: data.subject_name,
         academicYear: data.academic_year,
         semesterNumber: data.semester_number,
+        section: data.section,
         eligibleCount: data.eligible_count,
         submittedCount: data.submitted_count,
         pendingCount: data.pending_count,
@@ -157,6 +201,7 @@ export function FacultyCompletionPage() {
         subjectName: data.subject_name,
         academicYear: data.academic_year,
         semesterNumber: data.semester_number,
+        section: data.section,
         eligibleCount: data.eligible_count,
         submittedCount: data.submitted_count,
         pendingCount: data.pending_count,
@@ -172,7 +217,7 @@ export function FacultyCompletionPage() {
       await downloadReport(
         `/reports/faculty/me/completion?${query.split("?")[1]}`,
         "pdf",
-        `feedback-completion-${data.subject_code}.pdf`,
+        `feedback-completion-${data.subject_code}${data.section ? `-sec-${data.section}` : ""}.pdf`,
       );
       notify("Completion report downloaded.", "success");
     } catch (error) {
@@ -192,7 +237,7 @@ export function FacultyCompletionPage() {
       await downloadReport(
         `/reports/faculty/me/completion?${query.split("?")[1]}`,
         "csv",
-        `feedback-completion-${data.subject_code}.csv`,
+        `feedback-completion-${data.subject_code}${data.section ? `-sec-${data.section}` : ""}.csv`,
       );
       notify("Completion CSV downloaded.", "success");
     } catch (error) {
@@ -287,7 +332,7 @@ export function FacultyCompletionPage() {
       {completion.error ? <Alert variant="error">{completion.error}</Alert> : null}
 
       <Card>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
+        <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Select
             aria-label="Academic year"
             value={filters.academic_year}
@@ -311,13 +356,26 @@ export function FacultyCompletionPage() {
             ))}
           </Select>
           <Select
+            aria-label="Section"
+            value={filters.section}
+            onChange={(event) => changeSection(event.target.value)}
+          >
+            {sections.map((section) => (
+              <option key={section} value={section}>
+                Section {section}
+              </option>
+            ))}
+            {!filters.section ? <option value="">Section not assigned</option> : null}
+          </Select>
+          <Select
             aria-label="Subject"
             value={filters.subject_code}
             onChange={(event) => setFilters({ ...filters, subject_code: event.target.value })}
           >
             {subjects.map((subject) => (
-              <option key={subject.subject_code} value={subject.subject_code}>
+              <option key={subject.selection_id} value={subject.subject_code}>
                 {subject.subject_code} — {subject.subject_name}
+                {subject.section ? ` (Section ${subject.section})` : ""}
               </option>
             ))}
           </Select>
@@ -368,6 +426,7 @@ export function FacultyCompletionPage() {
                   </CardTitle>
                   <p className="mt-1 text-sm text-slate-500">
                     {data.academic_year} · Semester {data.semester_number}
+                    {data.section ? ` · Section ${data.section}` : " · Section not assigned"}
                   </p>
                 </div>
                 <Badge

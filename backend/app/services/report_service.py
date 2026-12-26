@@ -16,6 +16,10 @@ from app.analytics.service import admin_dashboard, faculty_dashboard
 from app.services.completion_service import RosterUnavailable, get_completion
 
 
+class PendingListEmpty(Exception):
+    """Every registered student has submitted, so no pending PDF is produced."""
+
+
 def _safe(value: Any) -> str:
     return str(value if value is not None else "").encode("latin-1", "replace").decode("latin-1")
 
@@ -25,11 +29,16 @@ def _filter_text(filters: dict[str, Any]) -> str:
     for key, label in (
         ("academic_year", "Academic year"),
         ("semester_number", "Semester"),
+        ("section", "Section"),
         ("subject_code", "Subject"),
         ("faculty_id", "Faculty ID"),
     ):
         if filters.get(key):
             parts.append(f"{label}: {filters[key]}")
+    if filters.get("former_faculty_label"):
+        parts.append(f"Former faculty: {filters['former_faculty_label']}")
+    elif filters.get("former_faculty_id"):
+        parts.append(f"Former faculty ID: {filters['former_faculty_id']}")
     return "; ".join(parts) if parts else "All available data"
 
 
@@ -63,6 +72,7 @@ def build_faculty_report(
     semester_number: int | None,
     subject_code: str | None,
     fmt: str,
+    section: str | None = None,
 ) -> tuple[bytes, str, str]:
     data = faculty_dashboard(
         conn,
@@ -70,12 +80,18 @@ def build_faculty_report(
         academic_year=academic_year,
         semester_number=semester_number,
         subject_code=subject_code,
+        section=section,
     )
-    faculty = data.get("faculty") or {}
+    faculty = dict(data.get("faculty") or {})
     if not faculty:
         with conn.cursor() as cur:
-            cur.execute("SELECT name, email FROM faculty WHERE faculty_id = %s", (faculty_id,))
-            faculty = cur.fetchone() or {}
+            cur.execute(
+                "SELECT faculty_id, name, email FROM faculty WHERE faculty_id = %s",
+                (faculty_id,),
+            )
+            faculty = dict(cur.fetchone() or {})
+    if faculty.get("faculty_id") is None:
+        faculty["faculty_id"] = faculty_id
     name = faculty.get("name", "Faculty")
     filters = data["filters"]
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
@@ -92,7 +108,9 @@ def build_admin_report(
     semester_number: int | None,
     subject_code: str | None,
     faculty_id: int | None,
+    former_faculty_id: int | None = None,
     fmt: str,
+    section: str | None = None,
 ) -> tuple[bytes, str, str]:
     data = admin_dashboard(
         conn,
@@ -100,6 +118,8 @@ def build_admin_report(
         semester_number=semester_number,
         subject_code=subject_code,
         faculty_id=faculty_id,
+        former_faculty_id=former_faculty_id,
+        section=section,
     )
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     filters = data["filters"]
@@ -117,6 +137,7 @@ def build_completion_report(
     academic_year: str,
     semester_number: int,
     fmt: str = "pdf",
+    section: str | None = None,
 ) -> tuple[bytes, str, str]:
     """Build the pending-student PDF or CSV from the verified roster only."""
     data = get_completion(
@@ -125,6 +146,7 @@ def build_completion_report(
         subject_code=subject_code,
         academic_year=academic_year,
         semester_number=semester_number,
+        section=section,
     )
     if not data["roster_available"]:
         raise RosterUnavailable(
@@ -145,9 +167,10 @@ def build_completion_report(
         period_text = "Not configured"
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    section_slug = f"-sec-{data['section']}" if data.get("section") else ""
     filename = (
         f"feedback-completion-{data['subject_code']}-{academic_year}-"
-        f"sem-{semester_number}-{stamp}.{fmt}"
+        f"sem-{semester_number}{section_slug}-{stamp}.{fmt}"
     )
 
     if fmt == "csv":
@@ -174,6 +197,7 @@ def build_completion_report(
         Paragraph(
             _safe(
                 f"Academic year: {data['academic_year']} | Semester: {data['semester_number']}"
+                + (f" | Section: {data['section']}" if data.get("section") else "")
             ),
             styles["Normal"],
         ),
@@ -261,6 +285,110 @@ def build_completion_report(
     return buffer.getvalue(), "application/pdf", filename
 
 
+def build_pending_students_report(
+    conn,
+    faculty_id: int,
+    *,
+    subject_code: str,
+    academic_year: str,
+    semester_number: int,
+    section: str | None = None,
+) -> tuple[bytes, str, str]:
+    """Build the two-column pending-student PDF for one owned subject.
+
+    This report is deliberately narrower than the completion report: it lists
+    only the student name and student ID, with no status or department columns.
+    It is produced only when the verified roster has at least one pending student.
+    """
+    data = get_completion(
+        conn,
+        faculty_id,
+        subject_code=subject_code,
+        academic_year=academic_year,
+        semester_number=semester_number,
+        section=section,
+    )
+    if not data["roster_available"]:
+        raise RosterUnavailable(
+            "No verified class roster exists for this subject, academic year, semester and section. "
+            "An administrator must add the enrolled students before a pending list can be exported."
+        )
+    if not data["pending_students"]:
+        raise PendingListEmpty(
+            "All registered students have submitted their feedback for this subject."
+        )
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT name FROM faculty WHERE faculty_id = %s", (faculty_id,))
+        faculty = cur.fetchone() or {}
+    faculty_name = faculty.get("name") or "Faculty"
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    section_slug = f"-sec-{data['section']}" if data.get("section") else ""
+    filename = (
+        f"pending-students-{data['subject_code']}-{academic_year}-"
+        f"sem-{semester_number}{section_slug}-{stamp}.pdf"
+    )
+
+    styles = _styles()
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+        topMargin=18 * mm,
+        bottomMargin=20 * mm,
+    )
+    story: list[Any] = [
+        Paragraph("FacultyInsight", styles["Title"]),
+        Paragraph("Students Who Have Not Submitted Feedback", styles["Heading1"]),
+        Paragraph(_safe(f"Faculty: {faculty_name}"), styles["Normal"]),
+        Paragraph(
+            _safe(f"Subject: {data['subject_code']} - {data['subject_name']}"),
+            styles["Normal"],
+        ),
+        Paragraph(_safe(f"Subject code: {data['subject_code']}"), styles["Normal"]),
+        Paragraph(
+            _safe(
+                f"Academic year: {data['academic_year']} | Semester: {data['semester_number']}"
+                + (f" | Section: {data['section']}" if data.get("section") else "")
+            ),
+            styles["Normal"],
+        ),
+        Paragraph(
+            _safe(f"Generated: {datetime.now().strftime('%d %b %Y, %H:%M')}"),
+            styles["SmallMuted"],
+        ),
+        Spacer(1, 8),
+    ]
+
+    story.append(
+        _table(
+            [["Student Name", "Student ID"]]
+            + [
+                [row["name"], row["student_id"]]
+                for row in data["pending_students"]
+            ],
+            [104 * mm, 56 * mm],
+        )
+    )
+    story.append(Spacer(1, 10))
+    story.append(
+        Paragraph(
+            _safe(
+                "This report lists only students on the verified class roster who have "
+                "not submitted feedback for this subject and period. It contains no "
+                "ratings, comments or internal feedback identifiers."
+            ),
+            styles["SmallMuted"],
+        )
+    )
+
+    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    return buffer.getvalue(), "application/pdf", filename
+
+
 def _completion_csv(
     data: dict[str, Any], faculty_name: str, period_text: str
 ) -> bytes:
@@ -276,6 +404,7 @@ def _completion_csv(
     writer.writerow(["Subject", f"{data['subject_code']} - {data['subject_name']}"])
     writer.writerow(["Academic year", data["academic_year"]])
     writer.writerow(["Semester", data["semester_number"]])
+    writer.writerow(["Section", data.get("section") or "Not assigned"])
     writer.writerow(["Feedback period", period_text])
     writer.writerow(["Generated", datetime.now().strftime("%d %b %Y, %H:%M")])
     writer.writerow(["Eligible students", data["eligible_count"]])
@@ -307,11 +436,14 @@ def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     writer = csv.writer(output)
     writer.writerow(["FacultyInsight - Faculty Performance Report"])
     writer.writerow(["Faculty", faculty.get("name", "")])
-    writer.writerow(["Facility ID", faculty.get("faculty_id", "")])
+    writer.writerow(["Faculty ID", faculty.get("faculty_id", "")])
     writer.writerow(["Filters", _filter_text(data["filters"])])
     writer.writerow(["Overall average", data["overall"]["average_rating"]])
     writer.writerow(["Responses", data["overall"]["response_count"]])
-    writer.writerow(["Privacy", "Anonymous feedback. No student identifiers are included."])
+    writer.writerow([
+        "Privacy",
+        "No student account identifiers are included; comments are verbatim and may mention a person.",
+    ])
     writer.writerow([])
     writer.writerow(["Question-wise ratings"])
     writer.writerow(["Question", "Average", "Ratings"])
@@ -319,9 +451,25 @@ def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
         writer.writerow([row["question_text"], row["average_rating"], row["response_count"]])
     writer.writerow([])
     writer.writerow(["Subject summary"])
-    writer.writerow(["Subject code", "Subject", "Semester", "Average", "Responses"])
+    writer.writerow([
+        "Subject code",
+        "Subject",
+        "Academic year",
+        "Semester",
+        "Section",
+        "Average",
+        "Responses",
+    ])
     for row in data["subject_summary"]:
-        writer.writerow([row["subject_code"], row["subject_name"], row["semester_number"], row["average_rating"], row["response_count"]])
+        writer.writerow([
+            row["subject_code"],
+            row["subject_name"],
+            row.get("academic_year") or "",
+            row["semester_number"],
+            row.get("section") or "",
+            row["average_rating"],
+            row["response_count"],
+        ])
     writer.writerow([])
     writer.writerow(["Rating distribution"])
     writer.writerow(["Rating", "Label", "Count", "Percent"])
@@ -340,12 +488,13 @@ def _faculty_csv(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     for row in data["improvement_areas"]:
         writer.writerow([row["title"], row["evidence"]])
     writer.writerow([])
-    writer.writerow(["Anonymous comments"])
-    writer.writerow(["Subject", "Academic year", "Comment", "Sentiment", "Confidence"])
+    writer.writerow(["Student comments (verbatim)"])
+    writer.writerow(["Subject", "Academic year", "Section", "Comment", "Sentiment", "Confidence"])
     for row in data["comments"]:
         writer.writerow([
             row["subject_code"],
             row["academic_year"],
+            row.get("section") or "",
             row["comment"],
             _sentiment_display_label(row["sentiment"]["label"]),
             row["sentiment"]["confidence"],
@@ -447,7 +596,10 @@ def _faculty_pdf(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
         Paragraph("Faculty Performance Report", styles["Heading1"]),
         Paragraph(_safe(f"Faculty: {faculty.get('name', '')}"), styles["Normal"]),
         Paragraph(_safe(f"Filters: {_filter_text(data['filters'])}"), styles["SmallMuted"]),
-        Paragraph("Anonymous feedback: no student names, USNs, emails or identifiers are included.", styles["SmallMuted"]),
+        Paragraph(
+            "No student account identifiers are included; comments are verbatim and may mention a person.",
+            styles["SmallMuted"],
+        ),
         Spacer(1, 8),
     ]
     summary = Table(
@@ -482,7 +634,13 @@ def _faculty_pdf(data: dict[str, Any], faculty: dict[str, Any]) -> bytes:
     story.append(Paragraph("Academic-year trend", styles["SectionTitle"]))
     story.append(_table([["Academic year", "Average", "Responses"]] + [[r["academic_year"], f"{r['average_rating']:.2f}", r["response_count"]] for r in data["trend"]], [58, 45, 45]))
     story.append(PageBreak())
-    story.append(Paragraph("Anonymous student comments", styles["SectionTitle"]))
+    story.append(Paragraph("Student comments (verbatim)", styles["SectionTitle"]))
+    story.append(
+        Paragraph(
+            "Comments may mention a person; student account identifiers are not included.",
+            styles["SmallMuted"],
+        )
+    )
     story.append(Paragraph("Sentiment is produced by an explainable baseline unless a validated trained model is installed. Confidence is heuristic.", styles["SmallMuted"]))
     for row in data["comments"][:40]:
         story.append(Paragraph(_safe(f"<b>{row['subject_code']} ({row['academic_year']}) - {_sentiment_display_label(row['sentiment']['label'])}</b>"), styles["SmallMuted"]))

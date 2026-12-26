@@ -33,6 +33,8 @@ import { ApiError, downloadReport } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 import { sentimentDisplayLabel } from "@/lib/sentiment";
 import type { Analytics, CommentRow } from "@/lib/types";
+import { FacultyPerformanceReportsCard } from "@/pages/faculty/FacultyPerformanceReports";
+import { PendingStudentFeedbackCard } from "@/pages/faculty/PendingStudentFeedback";
 
 interface ComparisonResponse {
   comparison: Array<{
@@ -53,15 +55,17 @@ interface FacultyOffering {
   semester_number: number;
   subject_code: string;
   subject_name: string;
+  section: string | null;
   response_count: number;
   period_open: boolean;
 }
 
-function queryString(filters: { year: string; semester: string; subject: string }) {
+function queryString(filters: { year: string; semester: string; subject: string; section?: string }) {
   const params = new URLSearchParams();
   if (filters.year) params.set("academic_year", filters.year);
   if (filters.semester) params.set("semester_number", filters.semester);
   if (filters.subject) params.set("subject_code", filters.subject);
+  if (filters.section) params.set("section", filters.section);
   const value = params.toString();
   return value ? `?${value}` : "";
 }
@@ -85,6 +89,7 @@ function CommentList({ comments }: { comments: CommentRow[] }) {
             <Badge variant="outline">{comment.subject_code}</Badge>
             <span className="text-xs text-slate-500">
               {comment.academic_year} · Semester {comment.semester_number}
+              {comment.section ? ` · Section ${comment.section}` : ""}
             </span>
             <Badge
               variant={
@@ -106,12 +111,12 @@ function CommentList({ comments }: { comments: CommentRow[] }) {
 }
 
 export function FacultyDashboard() {
-  const [filters, setFilters] = useState({ year: "", semester: "", subject: "" });
+  const [filters, setFilters] = useState({ year: "", semester: "", subject: "", section: "" });
   const query = useMemo(() => queryString(filters), [filters]);
   const dashboard = useApi<Analytics>(`/faculty/me/dashboard${query}`);
   const offerings = useApi<FacultyOffering[]>("/faculty/me/offerings");
   const comparison = useApi<ComparisonResponse>(
-    `/faculty/me/trends${filters.subject ? `?subject_code=${encodeURIComponent(filters.subject)}` : ""}`,
+    `/faculty/me/trends${queryString({ year: "", semester: "", subject: filters.subject, section: filters.section })}`,
   );
 
   const { notify } = useToast();
@@ -121,6 +126,7 @@ export function FacultyDashboard() {
     if (filters.year) params.set("academic_year", filters.year);
     if (filters.semester) params.set("semester_number", filters.semester);
     if (filters.subject) params.set("subject_code", filters.subject);
+    if (filters.section) params.set("section", filters.section);
     const queryStringValue = params.toString();
     setExporting(format);
     try {
@@ -142,7 +148,8 @@ export function FacultyDashboard() {
     (offering) =>
       (!filters.year || offering.academic_year === filters.year) &&
       (!filters.semester || offering.semester_number === Number(filters.semester)) &&
-      (!filters.subject || offering.subject_code === filters.subject),
+      (!filters.subject || offering.subject_code === filters.subject) &&
+      (!filters.section || offering.section === filters.section),
   );
 
   if (dashboard.loading && !data) return <LoadingBlock label="Loading your teaching dashboard…" />;
@@ -173,7 +180,7 @@ export function FacultyDashboard() {
       {comparison.error ? <Alert variant="error">{comparison.error}</Alert> : null}
 
       <Card>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
+        <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Select
             aria-label="Filter by academic year"
             value={filters.year}
@@ -210,8 +217,24 @@ export function FacultyDashboard() {
               </option>
             ))}
           </Select>
+          <Select
+            aria-label="Filter by section"
+            value={filters.section}
+            onChange={(event) => setFilters({ ...filters, section: event.target.value })}
+          >
+            <option value="">All sections</option>
+            {(data?.filter_options.sections ?? []).map((section) => (
+              <option key={section} value={section}>
+                Section {section}
+              </option>
+            ))}
+          </Select>
         </CardContent>
       </Card>
+
+      <PendingStudentFeedbackCard />
+
+      <FacultyPerformanceReportsCard />
 
       {dashboard.loading ? <LoadingBlock label="Updating feedback insights…" /> : null}
       {data ? (
@@ -266,6 +289,7 @@ export function FacultyDashboard() {
                       </div>
                       <p className="mt-3 text-xs text-slate-500">
                         {offering.academic_year} · Semester {offering.semester_number}
+                        {offering.section ? ` · Section ${offering.section}` : " · Section not assigned"}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         {offering.response_count ?? 0} responses
@@ -510,13 +534,14 @@ interface CommentsResponse {
 }
 
 export function FacultyCommentsPage() {
-  const [filters, setFilters] = useState({ year: "", semester: "", subject: "", sentiment: "", page: 1 });
+  const [filters, setFilters] = useState({ year: "", semester: "", subject: "", section: "", sentiment: "", page: 1 });
   const options = useApi<Analytics["filter_options"]>("/faculty/me/filter-options");
   const query = useMemo(() => {
     const params = new URLSearchParams({ page: String(filters.page), page_size: "20" });
     if (filters.year) params.set("academic_year", filters.year);
     if (filters.semester) params.set("semester_number", filters.semester);
     if (filters.subject) params.set("subject_code", filters.subject);
+    if (filters.section) params.set("section", filters.section);
     if (filters.sentiment) params.set("sentiment", filters.sentiment);
     return `?${params.toString()}`;
   }, [filters]);
@@ -532,7 +557,7 @@ export function FacultyCommentsPage() {
       {options.error ? <Alert variant="error">{options.error}</Alert> : null}
       {comments.error ? <Alert variant="error">{comments.error}</Alert> : null}
       <Card>
-        <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <Select aria-label="Filter comments by academic year" value={filters.year} onChange={(event) => setFilters({ ...filters, year: event.target.value, page: 1 })}>
             <option value="">All academic years</option>
             {(options.data?.academic_years ?? []).map((year) => <option key={year} value={year}>{year}</option>)}
@@ -544,6 +569,10 @@ export function FacultyCommentsPage() {
           <Select aria-label="Filter comments by subject" value={filters.subject} onChange={(event) => setFilters({ ...filters, subject: event.target.value, page: 1 })}>
             <option value="">All subjects</option>
             {(options.data?.subjects ?? []).map((subject) => <option key={subject.subject_code} value={subject.subject_code}>{subject.subject_code}</option>)}
+          </Select>
+          <Select aria-label="Filter comments by section" value={filters.section} onChange={(event) => setFilters({ ...filters, section: event.target.value, page: 1 })}>
+            <option value="">All sections</option>
+            {(options.data?.sections ?? []).map((section) => <option key={section} value={section}>Section {section}</option>)}
           </Select>
           <Select aria-label="Filter comments by sentiment" value={filters.sentiment} onChange={(event) => setFilters({ ...filters, sentiment: event.target.value, page: 1 })}>
             <option value="">All sentiment</option>
@@ -565,7 +594,7 @@ export function FacultyCommentsPage() {
                   <tbody>{comments.data.items.map((item) => (
                     <tr key={item.feedback_id}>
                       <Td className="min-w-[320px] whitespace-normal">{item.comment}</Td>
-                      <Td>{item.subject_code} · {item.subject_name}</Td>
+                      <Td>{item.subject_code} · {item.subject_name}{item.section ? ` · Section ${item.section}` : ""}</Td>
                       <Td>{item.academic_year} · Sem {item.semester_number}</Td>
                       <Td><Badge variant={item.sentiment.label === "positive" ? "success" : item.sentiment.label === "negative" ? "warning" : "default"}>{sentimentDisplayLabel(item.sentiment.label)}</Badge></Td>
                     </tr>

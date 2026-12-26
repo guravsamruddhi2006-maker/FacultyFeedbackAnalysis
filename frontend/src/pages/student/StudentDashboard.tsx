@@ -15,7 +15,7 @@ import { formatDate, formatDateTime } from "@/lib/utils";
 import type { Offering } from "@/lib/types";
 
 interface StudentDashboardResponse {
-  student: { student_id: string; name: string };
+  student: { student_id: string; name: string; section: string | null };
   filter_options: {
     academic_years: string[];
     semesters: number[];
@@ -47,9 +47,21 @@ export function StudentDashboard() {
       <PageHeader
         title={`Hello, ${data?.student.name?.split(" ")[0] ?? "student"}`}
         description="Your feedback is anonymous. Faculty only see aggregated ratings and the comment text — never your identity."
+        actions={
+          data?.student.section ? (
+            <Badge variant="outline">Section {data.student.section}</Badge>
+          ) : undefined
+        }
       />
 
       {error ? <Alert variant="error">{error}</Alert> : null}
+
+      {data && !data.student.section ? (
+        <Alert variant="warning" title="Your section is not assigned yet">
+          An administrator must assign your section before section-specific subjects can appear. Ask your
+          department office to verify your class section.
+        </Alert>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
@@ -133,7 +145,8 @@ export function StudentDashboard() {
         <div className="border-b px-5 py-4">
           <h2 className="font-semibold text-slate-900">Subjects and faculty</h2>
           <p className="text-sm text-slate-500">
-            Only subjects with an active faculty selection for this year and semester are shown.
+            Only subjects with an active faculty selection for this year, semester and your section
+            {data?.student.section ? ` (Section ${data.student.section})` : ""} are shown.
           </p>
         </div>
         {loading ? (
@@ -159,7 +172,10 @@ export function StudentDashboard() {
                 <tr key={offering.offering_id} className="hover:bg-slate-50/70">
                   <Td>
                     <p className="font-medium text-slate-900">{offering.subject_code}</p>
-                    <p className="text-xs text-slate-500">{offering.subject_name}</p>
+                    <p className="text-xs text-slate-500">
+                      {offering.subject_name}
+                      {offering.section ? ` · Section ${offering.section}` : ""}
+                    </p>
                   </Td>
                   <Td>{offering.faculty_name}</Td>
                   <Td>

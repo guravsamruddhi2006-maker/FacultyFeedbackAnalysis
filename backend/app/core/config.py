@@ -1,10 +1,52 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
+
+
+_LOCAL_HOSTNAMES = {
+    "localhost",
+    "localhost.localdomain",
+    "host.docker.internal",
+}
+
+
+def is_local_hostname(host: str | None) -> bool:
+    """Return True for loopback, private or local-only hostnames.
+
+    Production email and password-reset links must never target a local mail
+    catcher or localhost. Development keeps using localhost.
+    """
+    normalized = (host or "").strip().lower().strip("[]")
+    if not normalized:
+        return False
+    if normalized in _LOCAL_HOSTNAMES:
+        return True
+    if normalized.endswith(".localhost") or normalized.endswith(".local"):
+        return True
+    try:
+        address = ipaddress.ip_address(normalized)
+    except ValueError:
+        return False
+    return not address.is_global
+
+
+def is_https_public_url(value: str | None) -> bool:
+    """True only for an absolute HTTPS URL whose host is not local."""
+    if not value:
+        return False
+    parsed = urlparse(value)
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.netloc)
+        and bool(parsed.hostname)
+        and not is_local_hostname(parsed.hostname)
+    )
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -18,10 +60,34 @@ def _csv_env(name: str, default: str) -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+def normalize_app_env(value: str | None) -> str:
+    """Normalise APP_ENV so casing and whitespace cannot change behaviour."""
+    normalized = (value or "").strip().lower()
+    return normalized or "development"
+
+
+def detect_app_env() -> str:
+    """Resolve the effective environment, failing closed on deployed hosts.
+
+    Vercel sets ``VERCEL_ENV`` to ``production``, ``preview`` or ``development``.
+    A production or preview deployment must not expose API documentation merely
+    because ``APP_ENV`` was omitted or left at ``development``. Any managed
+    Vercel runtime that does not identify itself as development is treated as
+    production.
+    """
+    configured = normalize_app_env(os.getenv("APP_ENV"))
+    vercel_env = (os.getenv("VERCEL_ENV") or "").strip().lower()
+    if vercel_env in {"production", "preview"}:
+        return "production"
+    if not vercel_env and os.getenv("VERCEL") == "1":
+        return "production"
+    return configured
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "FacultyInsight"
-    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    app_env: str = field(default_factory=detect_app_env)
     api_prefix: str = "/api"
     jwt_secret_key: str = field(default_factory=lambda: os.getenv("JWT_SECRET_KEY", ""))
     jwt_algorithm: str = "HS256"
@@ -57,8 +123,9 @@ class Settings:
     password_reset_account_limit: int = field(
         default_factory=lambda: int(os.getenv("PASSWORD_RESET_ACCOUNT_LIMIT", "3"))
     )
-    # Public base URL used in the reset link. When empty the API falls back to
-    # the request Origin, then to the request base URL.
+    # Public base URL used in the reset link. Production requires an explicit
+    # public HTTPS URL; development falls back to the request Origin or
+    # http://localhost:5173.
     password_reset_url_base: str = field(
         default_factory=lambda: os.getenv("PASSWORD_RESET_URL_BASE", "").rstrip("/")
     )
@@ -84,6 +151,11 @@ class Settings:
     )
     db_connect_timeout: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_TIMEOUT", "10")))
     db_connect_retries: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_RETRIES", "2")))
+    # Calendar boundaries for scheduled retention jobs. The default matches the
+    # institution's local calendar; the Vercel cron expression itself is UTC.
+    app_timezone: str = field(
+        default_factory=lambda: os.getenv("APP_TIMEZONE", "Asia/Kolkata").strip() or "Asia/Kolkata"
+    )
     max_page_size: int = 100
 
     def validate(self) -> None:
@@ -91,8 +163,43 @@ class Settings:
             raise RuntimeError(
                 "JWT_SECRET_KEY must be set to a random value of at least 16 characters."
             )
-        if self.app_env == "production" and "change-me" in self.jwt_secret_key.lower():
-            raise RuntimeError("Refusing to start production with the example JWT secret.")
+        if self.app_env == "production":
+            if "change-me" in self.jwt_secret_key.lower():
+                raise RuntimeError("Refusing to start production with the example JWT secret.")
+            if self.email_provider and self.email_provider not in {"none", "resend", "smtp"}:
+                raise RuntimeError(
+                    "EMAIL_PROVIDER must be one of: none, resend, smtp."
+                )
+            if self.email_provider == "smtp" and self.smtp_host:
+                if is_local_hostname(self.smtp_host):
+                    raise RuntimeError(
+                        "Refusing to start production with a local SMTP host. "
+                        "Configure a real SMTP provider; local mail catchers are development-only."
+                    )
+                if not (self.smtp_use_tls or self.smtp_use_ssl):
+                    raise RuntimeError(
+                        "Production SMTP must use STARTTLS (SMTP_USE_TLS=true) or implicit TLS "
+                        "(SMTP_USE_SSL=true)."
+                    )
+                if not (self.smtp_username and self.smtp_password):
+                    raise RuntimeError(
+                        "Production SMTP requires SMTP_USERNAME and SMTP_PASSWORD."
+                    )
+            if self.password_reset_url_base and not is_https_public_url(
+                self.password_reset_url_base
+            ):
+                raise RuntimeError(
+                    "PASSWORD_RESET_URL_BASE must be a public HTTPS URL in production."
+                )
+
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == "development"
+
+    @property
+    def docs_enabled(self) -> bool:
+        """API documentation is only for local development, never deployed hosts."""
+        return self.is_development
 
     @property
     def db_conninfo(self) -> dict[str, object]:

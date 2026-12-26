@@ -29,6 +29,7 @@ interface FormResponse {
     subject_code: string;
     subject_name: string;
     faculty_name: string;
+    section?: string | null;
     start_date?: string | null;
     end_date?: string | null;
     period_open: boolean;
@@ -145,7 +146,9 @@ export function FeedbackFormPage() {
 
       <PageHeader
         title={`${data.offering.subject_code} · ${data.offering.subject_name}`}
-        description={`Feedback for ${data.offering.faculty_name} · ${data.offering.academic_year}, semester ${data.offering.semester_number}`}
+        description={`Feedback for ${data.offering.faculty_name} · ${data.offering.academic_year}, semester ${data.offering.semester_number}${
+          data.offering.section ? ` · Section ${data.offering.section}` : ""
+        }`}
       />
 
       <Alert variant="info" title="Anonymous by design">

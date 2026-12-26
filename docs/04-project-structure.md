@@ -31,7 +31,7 @@ backend/
 │   ├── __init__.py              __version__
 │   ├── main.py                  App, middleware, routers, health, SPA serving
 │   ├── db.py                    Connection helper + get_db dependency
-│   ├── schema.py                Idempotent runtime upgrades
+│   ├── schema.py                Idempotent runtime upgrades through 014
 │   ├── recover_admin.py         Operator admin recovery CLI
 │   ├── core/
 │   │   ├── config.py            Settings from environment
@@ -43,6 +43,7 @@ backend/
 │   │   ├── students.py          /students/me/*
 │   │   ├── faculty.py           /faculty/me/*
 │   │   ├── admin.py             /admin/*
+│   │   ├── lifecycle.py         /admin/lifecycle/* (graduation, departure, permanent deletion)
 │   │   ├── analytics.py         /analytics/*
 │   │   ├── ml.py                /ml/*
 │   │   └── reports.py           /reports/*
@@ -52,12 +53,14 @@ backend/
 │   ├── services/
 │   │   ├── insights.py          Strengths, improvements, recommendations
 │   │   ├── audit.py             Audit-log writer
+│   │   ├── lifecycle_service.py Graduation, departure and permanent deletion
 │   │   └── report_service.py    CSV/PDF builders
 │   ├── schemas/
 │   │   ├── auth.py
 │   │   ├── admin.py
 │   │   ├── faculty.py
 │   │   ├── feedback.py
+│   │   ├── lifecycle.py
 │   │   └── common.py
 │   └── scripts/
 │       └── set_production_admin_password.py
@@ -75,7 +78,7 @@ backend/
 | `app/main.py` | Registers routers under `/api`, sets security headers, disables docs in production |
 | `app/core/config.py` | All environment settings; note `api_prefix` is hardcoded to `/api` |
 | `app/core/deps.py` | Role checks and the in-process login limiter |
-| `app/schema.py` | The only code that changes the schema at runtime |
+| `app/schema.py` | The only code that changes the schema at runtime; applies additive upgrades through 014 |
 | `app/analytics/text.py` | The active `lexicon-v1` sentiment engine |
 | `app/services/report_service.py` | CSV and PDF generation |
 
@@ -103,6 +106,7 @@ frontend/
 │       ├── AuthPages.tsx        Login, student/faculty register, admin setup
 │       ├── admin/
 │       │   ├── AdminDashboard.tsx
+│       │   ├── AdminDataLifecycle.tsx  Graduation/departure cleanup and permanent deletion
 │       │   └── AdminManagement.tsx
 │       ├── faculty/
 │       │   ├── FacultyDashboard.tsx   Overview, comments, analytics
@@ -123,12 +127,23 @@ frontend/
 
 ```text
 database/
-├── schema.sql                         Canonical 16-table schema
+├── schema.sql                         Canonical 21-table schema
 ├── seed.sql                           Reference data only (no users)
 ├── migrations/
 │   ├── 001_additive_upgrade.sql       Legacy columns/constraints
 │   ├── 002_faculty_subject_selections.sql
-│   └── 003_deactivate_backfilled_selections.sql
+│   ├── 003_deactivate_backfilled_selections.sql
+│   ├── 004_student_enrollments.sql
+│   ├── 005_password_recovery.sql
+│   ├── 006_audit_cleanup.sql
+│   ├── 007_faculty_performance_reports.sql
+│   ├── 008_sections.sql
+│   ├── 009_data_lifecycle.sql
+│   ├── 010_permanent_deletion.sql
+│   ├── 011_ownership_constraints.sql
+│   ├── 012_completion_history.sql
+│   ├── 013_completion_history_former_faculty.sql
+│   └── 014_student_usn_upper_unique.sql
 └── backups/                           Local dumps — git-ignored
 ```
 

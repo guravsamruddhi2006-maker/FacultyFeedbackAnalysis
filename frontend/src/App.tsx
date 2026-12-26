@@ -12,7 +12,10 @@ import { Card, CardContent, LoadingBlock } from "@/components/ui";
 
 const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard").then((module) => ({ default: module.AdminDashboard })));
 const AdminManagement = lazy(() => import("@/pages/admin/AdminManagement").then((module) => ({ default: module.AdminManagement })));
+const AdminDataLifecycle = lazy(() => import("@/pages/admin/AdminDataLifecycle").then((module) => ({ default: module.AdminDataLifecycle })));
 const AdminRosters = lazy(() => import("@/pages/admin/AdminRosters").then((module) => ({ default: module.AdminRostersPage })));
+const AdminFacultyAssignments = lazy(() => import("@/pages/admin/AdminFacultyAssignments").then((module) => ({ default: module.AdminFacultyAssignments })));
+const AdminPerformanceReports = lazy(() => import("@/pages/admin/FacultyPerformanceReports").then((module) => ({ default: module.AdminFacultyPerformanceReports })));
 const FacultyDashboard = lazy(() => import("@/pages/faculty/FacultyDashboard").then((module) => ({ default: module.FacultyDashboard })));
 const FacultyCommentsPage = lazy(() => import("@/pages/faculty/FacultyDashboard").then((module) => ({ default: module.FacultyCommentsPage })));
 const FacultyCompletion = lazy(() => import("@/pages/faculty/FacultyCompletion").then((module) => ({ default: module.FacultyCompletionPage })));
@@ -94,10 +97,26 @@ function AppRoutes() {
           }
         />
         <Route
+          path="/admin/lifecycle"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <AdminDataLifecycle />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/admin/rosters"
           element={
             <ProtectedRoute roles={["admin"]}>
               <AdminRosters />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/assignments"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <AdminFacultyAssignments />
             </ProtectedRoute>
           }
         />
@@ -122,6 +141,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute roles={["admin"]}>
               <AdminManagement section="audit" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/reports"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <AdminPerformanceReports />
             </ProtectedRoute>
           }
         />

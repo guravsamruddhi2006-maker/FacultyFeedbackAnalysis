@@ -64,8 +64,8 @@ FacultyInsight addresses each problem with a structured data model, server-enfor
 ## Features
 
 ### Student
-- Register with USN, name and department; sign in with USN + password.
-- Dashboard filtered by academic year and semester.
+- Register with USN, name, department and **section A/B**; sign in with USN + password.
+- Dashboard filtered by academic year and semester, and scoped to the student's section.
 - Clear per-offering status: **submitted**, **pending** or **closed**.
 - Feedback form: every active question rated 1–5, plus a 10–1000 character comment.
 - Edit a submission only while the feedback period is open.
@@ -73,26 +73,32 @@ FacultyInsight addresses each problem with a structured data model, server-enfor
 
 ### Faculty
 - Self-registration with administrator approval.
-- Choose the subjects they teach for a year and semester.
+- Choose the subjects they teach for a year, semester and **section**.
 - Request a subject missing from the catalog.
 - Private dashboard: averages, distribution, question scores, trends, sentiment, insights.
-- Anonymised student comments.
+- Student comments without stored account identifiers (verbatim comment text may still identify a person).
 - Completion tracker for their own subjects, using the administrator-maintained class roster.
+- Subject-wise pending-student list on the dashboard, with a two-column PDF download.
 - Pending-student PDF and a prepared WhatsApp reminder (shares aggregate counts only).
 - Download own CSV/PDF report.
+- Receive and download individual end-of-semester performance reports sent by an administrator.
 - Change own password.
 
 ### Administrator
 - First-run setup at `/setup`.
-- Department dashboard: counts, performance by year, responses by semester, faculty comparison, question averages, improvement opportunities.
+- Department dashboard: counts, performance by year, responses by semester, faculty comparison, question averages, improvement opportunities. The faculty filter includes live and deleted faculty; deleted history uses stable `Former Faculty Member NNN` labels and never exposes the original identity.
 - Manage departments, academic years, subjects, questions and feedback periods.
 - Create and approve/reject/deactivate faculty.
-- Create, edit and deactivate students.
-- Maintain verified class rosters per subject, academic year and semester.
+- Create, edit and deactivate students, including their section assignment.
+- Confirm graduation or departure, preview the affected records, export them and permanently delete the account while preserving historical feedback, analytics, reports and completion totals without an account link (`/admin/lifecycle`). Verbatim comments and historical context may still identify a person. Deleted faculty history uses stable `Former Faculty Member NNN` labels.
+- Review legacy Phase 1 pseudonymised rows in a read-only preview, export an audited backup, and run explicit cleanup only after typed confirmation and dependency acknowledgement.
+- Manage faculty/subject/section assignments, including correcting legacy rows.
+- Maintain verified class rosters per subject, academic year, semester and section.
 - Review subject requests.
 - Manage other administrators.
 - Audit log.
 - Department CSV/PDF reports.
+- Generate, preview and send an individual end-of-semester performance report to each faculty member.
 
 ### Platform
 - JWT authentication (HS256, 30-minute default).
@@ -110,9 +116,13 @@ FacultyInsight addresses each problem with a structured data model, server-enfor
 |------|-----------|--------|-----------|
 | **Student** | USN | View visible offerings, submit/edit own feedback | See other students' data, change offerings |
 | **Faculty** | Email | Manage own subject selections, view own analytics/comments, export own report | See other faculty's data, assign subjects to others |
-| **Administrator** | Email | Manage catalog/accounts, approve requests, view department analytics, audit log | Assign teaching loads, see student identities in feedback |
+| **Administrator** | Email | Manage catalog/accounts, assign faculty/subject/section loads, approve requests, view department analytics, audit log | See student identities in feedback |
 
 A faculty account must be `approved` before it can sign in or be selected for an offering.
+
+### Sections A/B
+
+A **section** belongs to each student and to each faculty-subject assignment, not permanently to a faculty account. The same faculty member can teach the same subject to both sections, or different subjects in different sections. Students only see offerings for their own section, and feedback is rejected for a different section even if the browser is bypassed. Section is stored as `A`, `B` or `NULL`; `NULL` marks legacy rows that an administrator must verify. **`NULL` is never treated as section A.** See [11 — Administrator Guide](docs/11-administrator-guide.md) and [06 — Migrations](docs/06-migrations-and-seeding.md) for the verification workflow.
 
 ## Technology stack
 
@@ -218,14 +228,32 @@ Detailed guide with troubleshooting: [16 — Installation on Windows](docs/16-in
 | `ACCESS_TOKEN_MINUTES` | No | `30` | Token lifetime |
 | `APP_ENV` | No | `development` | `production` disables `/docs` and enforces HSTS |
 | `CORS_ORIGINS` | No | localhost origins | Comma-separated allowed origins |
+| `APP_TIMEZONE` | No | `Asia/Kolkata` | Calendar timezone for the monthly audit-cleanup job |
+| `CRON_SECRET` | Production | — | Bearer secret for Vercel cron; the cleanup endpoint is disabled when empty |
 | `LOGIN_RATE_LIMIT` | No | `12` | Login attempts per window |
 | `LOGIN_RATE_WINDOW_SECONDS` | No | `300` | Rate-limit window |
+| `DB_CONNECT_TIMEOUT` | No | `10` | Database connect timeout in seconds |
+| `DB_CONNECT_RETRIES` | No | `2` | Extra database connect attempts after the first failure |
+| `PASSWORD_RESET_URL_BASE` | Production | — | Deployed HTTPS website origin used in reset links |
+| `EMAIL_PROVIDER` | Production | `none` | `smtp`, `resend` or `none`; Brevo uses `smtp` |
+| `EMAIL_FROM` | Production | — | Verified sender email address |
+| `EMAIL_FROM_NAME` | No | `FacultyInsight` | Sender display name |
+| `SMTP_HOST` / `SMTP_PORT` | Production (SMTP) | — / `587` | Brevo: `smtp-relay.brevo.com` / `587` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | Production (SMTP) | — | Brevo SMTP login / key; server-side only |
+| `SMTP_USE_TLS` / `SMTP_USE_SSL` | No | `true` / `false` | STARTTLS / implicit TLS; production requires one |
+| `PASSWORD_RESET_TOKEN_MINUTES` | No | `30` | Reset link lifetime |
+| `PASSWORD_RESET_RATE_LIMIT` | No | `5` | Reset requests per IP per window |
+| `PASSWORD_RESET_RATE_WINDOW_SECONDS` | No | `900` | Password-reset rate-limit window |
+| `PASSWORD_RESET_ACCOUNT_LIMIT` | No | `3` | Reset emails per account per window |
+| `RESEND_API_KEY` | For Resend | — | Alternative email provider (server-side only) |
+| `VITE_API_BASE_URL` | Frontend build | `/api` | Frontend API base URL (not a secret) |
 
 Notes:
 
 - The backend loads `.env` from the repository root and `backend/.env`; root values win.
-- `API_PREFIX` in `backend/.env.example` is **not read** — the prefix is hardcoded to `/api`.
+- `API_PREFIX` is **not read** — the API prefix is hardcoded to `/api` and is intentionally absent from the templates.
 - Never commit `.env` files or real secrets.
+- Vercel **Production** and **Preview** must be scoped separately: Preview must never use the production `DATABASE_URL`/database or production secrets. See [17 — Deployment §17.4.2](docs/17-deployment.md#1742-preview-vs-production-environment-separation) for the exact variable split.
 
 Generate a secret:
 
@@ -235,10 +263,11 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 ## Database setup
 
-- **Schema:** `database/schema.sql` — 16 core tables + `schema_migrations`.
+- **Schema:** `database/schema.sql` — 21 application tables; `schema_migrations` is added at runtime.
 - **Seed:** `database/seed.sql` — 1 department, 8 semesters, 4 academic years, 5 questions, 54 subjects (none for semester 8), **no users**.
-- **Migrations:** `database/migrations/001`–`004`, all additive and idempotent.
-- **Runtime upgrade:** `backend/app/schema.py` applies missing changes on first use with an advisory lock.
+- **Migrations:** `database/migrations/001`–`014`, applied in filename order. They are additive at the row level and idempotent (no row deletions/truncation), but several replace constraints/indexes and are **forward-only**; includes `011_ownership_constraints`, `012_completion_history`, `013_completion_history_former_faculty` and `014_student_usn_upper_unique`. Migration `001` is legacy-only and must not be run on a fresh/canonical schema.
+- **Runtime upgrade:** `backend/app/schema.py` applies missing additive changes through `014_student_usn_upper_unique` on the first database-backed request of each process (with an advisory lock) and records versions in `schema_migrations`. It does not run at startup/build; `/health/db` only checks connectivity and does not trigger or verify upgrades.
+- **Migration safety:** migrations `006`–`014` are forward-only with no down-migrations. Migrations `011`, `013` and `014` fail loudly on invalid pre-existing rows (`011`/`013` ownership, `014` case-variant duplicate USNs). Migration `013` changes completion-history ownership/FKs and pre-`013` application code cannot safely run after it. Take a verified Neon snapshot or `pg_dump` before deployment, run the prechecks in [06 — Migrations and Seeding](docs/06-migrations-and-seeding.md#610-migration-safety-and-rollback), verify the expected versions and catalog after migration, and recover by restoring the snapshot or shipping a forward fix.
 
 Full schema and relationships: [05 — Database Schema](docs/05-database-schema.md) · [06 — Migrations and Seeding](docs/06-migrations-and-seeding.md).
 
@@ -252,13 +281,9 @@ Full schema and relationships: [05 — Database Schema](docs/05-database-schema.
 | DB health | <http://localhost:8000/health/db> |
 | API docs (dev only) | <http://localhost:8000/docs> |
 
-### Docker Compose
+### Docker Compose (not supported for deployment)
 
-```powershell
-docker compose up --build
-```
-
-Frontend on <http://localhost:5173>, backend on <http://localhost:8000>. Harden the default credentials before exposing it.
+Docker Compose files are present for local experimentation only. **Docker is not a supported deployment path for this release** (see [17 — Deployment §17.10](docs/17-deployment.md#1710-docker-compose-not-supported-for-this-release) for defects). Use the direct local setup above or the Vercel + Neon production path.
 
 ## Testing
 
@@ -280,9 +305,9 @@ Last local results:
 
 | Check | Result |
 |-------|--------|
-| Backend pytest | **86 passed** |
-| Frontend Vitest | **21 passed** (6 files) |
-| Playwright PWA/responsive spec | **8 passed** |
+| Backend pytest | **294 passed** |
+| Frontend Vitest | **89 passed** (18 files) |
+| Playwright E2E | **Not re-run** (needs a running backend against an isolated local DB and a deterministic E2E seed; see [18 - Testing](docs/18-testing.md)) |
 | TypeScript + Vite build | **Passed** |
 
 See [18 — Testing](docs/18-testing.md) for the test database setup and the `DATABASE_URL` caveat.
@@ -293,9 +318,10 @@ Production runs on **Vercel + Neon PostgreSQL**:
 
 - `vercel.json` sets `framework: fastapi` and a 30-second function limit.
 - `api/index.py` exposes `app.main:app`.
-- Set `DATABASE_URL`, `JWT_SECRET_KEY`, `APP_ENV=production` and `CORS_ORIGINS` in Vercel.
-- Load `schema.sql` and `seed.sql` into Neon, then create the first admin at `/setup`.
-- `/docs` and `/openapi.json` are disabled in production.
+- Set `DATABASE_URL`, `JWT_SECRET_KEY`, `APP_ENV=production`, `CORS_ORIGINS`, `APP_TIMEZONE` and `CRON_SECRET` in Vercel. Preview must have an isolated database and separate secrets; see [17 — Deployment §17.4.2](docs/17-deployment.md#1742-preview-vs-production-environment-separation).
+- Load `schema.sql` and `seed.sql` into Neon, then create the first admin through the protected procedure in [17 — Deployment §17.7](docs/17-deployment.md#177-first-production-administrator) (prefer the operator CLI before public exposure; never leave an admin-less deployment public).
+- Before applying migrations `006`–`014`, take a verified Neon snapshot or `pg_dump` and complete the prechecks for `011`, `013` and `014` in [06 — Migrations and Seeding §6.10](docs/06-migrations-and-seeding.md#610-migration-safety-and-rollback). Migrations run on the first database-backed request (not at build/startup) and `/health/db` does not verify them. Verify versions/catalog/logs after deployment; recovery is snapshot restore or a forward fix (no down-migrations, and `013` is code-coupled).
+- `/docs`, `/redoc` and `/openapi.json` are disabled in production.
 
 Live URL: <https://faculty-feedback-system-blush.vercel.app>
 
@@ -340,7 +366,10 @@ Full review: [15 — Security and Privacy](docs/15-security-and-privacy.md).
 - No token revocation list; logout is client-side.
 - No CI pipeline; tests run manually.
 - Reports are generated in memory and can hit the 30-second serverless limit.
+- Historical comments are preserved verbatim and are never automatically deleted or redacted; they may contain names, USNs, emails or other identifying details. See the comment-privacy policy in [15 — Security and Privacy](docs/15-security-and-privacy.md).
 - Very small classes can make a distinctive comment recognisable despite anonymity controls.
+- Legacy Phase 1 pseudonymised rows require an explicit administrator cleanup workflow with export verification; database cleanup cannot be undone and the downloaded export is the recovery path. Verify the JSON contains the record and its linked history, store it encrypted with restricted access and delete it at the end of the retention period.
+- SQL deletion is logical: PostgreSQL reclaims dead tuples later via autovacuum or plain `VACUUM` (not `VACUUM FULL` in normal operation). Backups, WAL archives, replicas and downloaded exports remain subject to separate retention. See [15 — Security and Privacy](docs/15-security-and-privacy.md).
 
 Full list: [20 — Known Limitations](docs/20-known-limitations.md).
 
@@ -385,7 +414,7 @@ Roadmap: [22 — Future Enhancements](docs/22-future-enhancements.md).
 ## Contributing
 
 1. Read the relevant document in `docs/` before changing behaviour.
-2. Keep migrations additive and reversible.
+2. Keep migrations additive and idempotent; they are forward-only, with no destructive down-migrations.
 3. Add or update tests; do not weaken existing ones.
 4. Never commit secrets, dumps or personal data.
 5. Update the documentation alongside the code.

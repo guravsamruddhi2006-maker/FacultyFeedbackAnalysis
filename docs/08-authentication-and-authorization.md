@@ -115,12 +115,14 @@ When the limit is exceeded the endpoint returns `429`.
 2. Sign in.
 3. Administrator can edit details or deactivate.
 4. Deactivated students cannot sign in; their past feedback remains for aggregate reporting.
+5. On graduation, an administrator confirms it explicitly, then may permanently delete the account from `/admin/lifecycle`. Deletion removes the USN, name, recovery email, credentials, roster rows and reset tokens, clears `feedback.student_id`, and keeps feedback, ratings, verbatim comments and offering context without a student link; comment text may still identify a person.
 
 ### Faculty
 1. Register at `/register/faculty` → `pending`.
 2. Administrator approves → `approved`.
 3. Faculty selects subjects and appears to students.
 4. Administrator can set `rejected` or `inactive`.
+5. On departure, an administrator confirms it explicitly, then may permanently delete the account. Deletion removes the name, email, credentials, selections, subject requests and reset tokens; offerings, feedback and stored reports remain under a stable `Former Faculty Member NNN` label with no link to the person.
 
 ### Administrator
 1. First admin created at `/setup`.
